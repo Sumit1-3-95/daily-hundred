@@ -200,8 +200,7 @@ export function Alerts({ k }) {
   const dismissed = getDismissed(k);
   const list = [];
   // morning: sleep and weight · afternoon: water · evening: protein and any number habit left (jobs)
-  if (h >= 5 && h < 13 && !c.log.sleep_hours && !c.log.wake_time) list.push(['sleep', 'moon', 'How did you sleep? Log it', 'sleep']);
-  if (h >= 5 && h < 12 && c.weight == null) list.push(['weight', 'scale', 'Weigh in before breakfast', 'weightPage']);
+  // sleep and weight nudges live on the Sleep / Weight tiles (they pulse until logged)
   const S2 = S;
   if (h >= 14 && c.water < S2.targets.water * Math.min(1, (h - 8) / 12) * 0.75) list.push(['water', 'water', `Water is behind: ${(c.water / 1000).toFixed(1)} of ${S2.targets.water / 1000} L`, 'water']);
   const pt = c.scored.find((x) => x.task.auto_key === 'protein');

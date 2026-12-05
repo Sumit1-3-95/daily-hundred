@@ -21,13 +21,13 @@ export function habitArt(task) {
 
 /** Stick-figure pictures (scripts/make-exercise-art.py) for workouts and plan activities. */
 export const EX = (n) => `/ex/${n}.svg`;
-const WORKOUT_ART = [[/badminton|tennis|squash|pickle/i, 'badminton'], [/cricket/i, 'cricket'], [/swim/i, 'swim'], [/cycl|bike|spin/i, 'bike'],
-  [/incline/i, 'incline'], [/run|jog|treadmill|hrx|hiit/i, 'jog'], [/walk|hike|steps/i, 'walk'], [/yoga/i, 'tree'], [/stretch|mobil|pilates/i, 'hamstring'],
-  [/core|abs|plank/i, 'plank'], [/lower|leg|squat/i, 'squat'], [/upper|chest|press|arm/i, 'press'], [/dance|zumba|burn|class|boxing/i, 'class'],
-  [/circuit|functional|cross|kettle/i, 'kb-swing'], [/strength|gym|weight/i, 'deadlift']];
-const AREA_ART = { Cardio: 'jog', Mobility: 'hamstring', Core: 'plank', 'Lower body': 'squat', 'Upper body': 'press', 'Full body': 'kb-swing', Sport: 'badminton' };
+const WORKOUT_ART = [[/badminton|tennis|squash|pickle/i, 'wk-badminton'], [/cricket/i, 'wk-cricket'], [/swim/i, 'wk-swim'], [/cycl|bike|spin/i, 'wk-cycle'],
+  [/walk|hike|steps|incline/i, 'steps'], [/run|jog|treadmill/i, 'wk-run'], [/yoga|stretch|mobil|pilates/i, 'wk-yoga'],
+  [/core|abs|plank/i, 'wk-core'], [/hrx|hiit|dance|zumba|burn|class|boxing/i, 'wk-class'],
+  [/circuit|functional|cross|kettle/i, 'workout'], [/strength|gym|weight|leg|upper|lower|chest|press|arm|squat/i, 'wk-strength']];
+const AREA_ART = { Cardio: 'wk-run', Mobility: 'wk-yoga', Core: 'wk-core', 'Lower body': 'wk-strength', 'Upper body': 'wk-strength', 'Full body': 'workout', Sport: 'wk-badminton' };
 export function workoutArt(w = {}) {
-  if (w.image_url) return w.image_url;
+  if (w.image_url && !w.image_url.startsWith('/ex/')) return w.image_url;   // your own photo
   const hit = WORKOUT_ART.find(([re]) => re.test(w.name || ''));
-  return EX(hit ? hit[1] : AREA_ART[w.area] || 'jumping-jack');
+  return `/art/${hit ? hit[1] : AREA_ART[w.area] || 'workout'}.svg`;
 }

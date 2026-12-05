@@ -1,5 +1,5 @@
 // Home = Habits. A few daily habits, each with a streak: 7 days first, then 21 days for a medal.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store.jsx';
 import { Alerts } from '../components/Nudges.jsx';
 import { Icon } from '../components/Icons.jsx';
@@ -7,9 +7,15 @@ import { isReading } from '../components/Habits.jsx';
 import { progState } from '../components/ui.jsx';
 import { habitArt } from '../lib/art.js';
 import { runShortcut } from '../sheets/Settings.jsx';
-import { habitStreaks, streak, taskName } from '../lib/calc.js';
+import { challengeProgress, habitStreaks, streak, taskName } from '../lib/calc.js';
+import { Challenges, QuoteCard, Recap, WinCelebration } from '../components/Gamify.jsx';
 import { DOW, lastN, parse } from '../lib/dates.js';
+import { race } from '../lib/couple.js';
+import { catchUpDays } from '../sheets/CatchUp.jsx';
+import { Enso } from './Together.jsx';
 
+const SHORT = { water: 'Water', protein: 'Protein', workout: 'Workout', steps: 'Steps', sleep: 'Sleep' };
+const shortName = (t) => SHORT[t.auto_key] || (/^read/i.test(t.name) ? 'Reading' : /job/i.test(t.name) ? 'Jobs' : t.name.split(' ')[0]);
 const pct = (v) => `${Math.round(Math.max(0, v || 0) * 100)}%`;
 const f0 = (n) => Math.round(n || 0).toLocaleString('en-IN');
 
@@ -54,14 +60,11 @@ function useHabit(task, credit) {
   return { line: done ? 'Done today' : 'Not done yet', btn: done ? null : 'Done', act: toggle, tap: toggle };
 }
 
-function HabitRow({ task, credit, st }) {
+function HabitRow({ task, credit, st, chal }) {
   const { S } = useStore();
   const h = useHabit(task, credit);
   const done = credit >= 0.999;
-  const goal = st?.goal || 7, run = st?.run || 0;
-  const seg = goal === 7 ? 7 : 21;
-  const into = goal === 7 ? run : run - (goal - 21);
-  const left = goal - run;
+  const run = st?.run || 0;
   return (
     <div className={`hrow ${progState(credit)}${done ? ' done' : ''}`}>
       <button className="hr-main" onClick={h.tap || h.act}>
@@ -71,8 +74,8 @@ function HabitRow({ task, credit, st }) {
           <span className="hr-l">{h.line}</span>
           <span className="hr-bar"><i style={{ width: `${Math.min(1, credit) * 100}%` }} /></span>
           <span className="hr-st">
-            <span className={`hr-segs s${seg}`}>{Array.from({ length: seg }, (_, i) => <i key={i} className={i < into ? 'on' : ''} />)}</span>
-            <span className="hr-sl">{run ? <><b>{run} day{run > 1 ? 's' : ''}</b> · </> : done ? null : 'Start today · '}{left === 1 && !done ? (goal === 7 ? 'today makes 7' : 'medal today') : (run ? `${left} to ${goal === 7 ? '7' : 'medal'}` : '7-day goal')}</span>
+            <span className={`hr-fire${run ? '' : ' off'}`}><Icon name="fire" size={12} />{run ? `${run}-day streak` : 'No streak yet'}</span>
+            {chal && <span className="hr-chal">Challenge · day {chal.run}/7</span>}
           </span>
         </span>
       </button>
@@ -81,69 +84,159 @@ function HabitRow({ task, credit, st }) {
   );
 }
 
-/** Pops up the day a habit reaches 7 days, or earns a 21-day medal. Once per habit per day. */
-function Celebrate({ list }) {
-  const { today } = useStore();
-  const seen = (id) => { try { return localStorage.getItem(`dh.cel.${id}.${today}`) === '1'; } catch { return false; } };
-  const hit = list.find(({ st }) => st?.doneToday && (st.run === 7 || st.run % 21 === 0) && !seen(st.id));
-  const [, force] = useState(0);
-  useEffect(() => { if (hit && navigator.vibrate) navigator.vibrate([30, 40, 30]); }, [hit?.st.id]);
-  if (!hit) return null;
-  const medal = hit.st.run % 21 === 0;
-  const shut = () => { try { localStorage.setItem(`dh.cel.${hit.st.id}.${today}`, '1'); } catch { /* ignore */ } force((n) => n + 1); };
+/** A big, swipeable habit card: the painting, the progress, one clear action. */
+function HabitCard({ task, credit, st, chal }) {
+  const { S, today, calc, open } = useStore();
+  const h = useHabit(task, credit);
+  const done = credit >= 0.999;
+  const run = st?.run || 0;
+  const week = lastN(7, parse(today)).map((k) => {
+    const x = calc(k).scored.find((y) => y.task.id === task.id);
+    return { k, v: x ? x.credit : null };
+  });
+  const wDone = week.filter((d) => d.v != null && d.v >= 0.999).length;
   return (
-    <div className="celebrate" role="dialog" aria-label="Streak reached" onClick={shut}>
-      <div className="cel-card">
-        {medal ? <Medal n={21} size={96} /> : <span className="cel-7">7</span>}
-        <h2>{medal ? 'Medal earned!' : 'One week strong!'}</h2>
-        <p>{hit.name}: {hit.st.run} days in a row.{medal ? '' : ' Next stop: 21 days and a medal.'}</p>
-        <button className="btn">Keep going</button>
+    <article className={`hc2${done ? ' done' : ''}`} id={`hc-${task.id}`} aria-label={taskName(task, S.targets)}>
+      <button className="hc2-art" onClick={() => open('habitImage', { id: task.id })} style={{ backgroundImage: `url(${habitArt(task)})` }} aria-label={`Change the picture for ${taskName(task, S.targets)}`}>
+        <span className="hc2-edit" aria-hidden="true">✎</span>
+        {run > 0 && <span className="hc2-fire">🔥 {run}</span>}
+        {task.team_id && <span className="hc2-team">together</span>}
+        {done && <span className="hc2-ok"><Icon name="check" size={26} /></span>}
+      </button>
+      <div className="hc2-b">
+        <h3>{taskName(task, S.targets)}</h3>
+        <span className="hc2-l">{h.line}</span>
+        <span className="brush"><i style={{ width: `${Math.max(done ? 1 : 0.04, Math.min(1, credit)) * 100}%` }} /></span>
+        <span className="hc2-week" aria-label={`${wDone} of the last 7 days`}>{week.map((d) => (
+          <span key={d.k} className={`hw ${d.v == null ? 'na' : d.v >= 0.999 ? 'on' : d.v > 0 ? 'part' : 'off'}${d.k === today ? ' today' : ''}`}>
+            <i>{d.v != null && d.v >= 0.999 ? '✓' : ''}</i><small>{DOW[parse(d.k).getDay()][0]}</small></span>
+        ))}<b>{wDone}/7</b></span>
+        <Level run={run} best={st?.best || 0} done={done} />
+        {done ? <span className="hc2-done">Done for today</span> : h.btn && <button className="hc2-btn" onClick={h.act}>{h.btn}</button>}
       </div>
-    </div>
+    </article>
   );
 }
 
-/** Only shows once you've earned a medal. */
-function Medals({ list }) {
-  const won = list.filter(({ st }) => st?.medals > 0);
-  if (!won.length) return null;
+/** Level 1 is 7 days in a row (habit started), level 2 is 21 (habit built), then 66 (second nature). */
+const LEVELS = [[7, 'Level 1 · Spark'], [21, 'Level 2 · Built'], [66, 'Level 3 · Second nature']];
+function Level({ run, best, done }) {
+  const i = LEVELS.findIndex(([g]) => run < g);
+  const [goal, name] = LEVELS[i < 0 ? 2 : i];
+  const from = i > 0 ? LEVELS[i - 1][0] : 0;
+  const p = Math.min(1, (run - from) / (goal - from));
+  const left = goal - run;
+  const msg = i < 0 ? 'Mastered. This one is part of you now.'
+    : run === 0 ? (best ? `Best was ${best} days. Day 1 starts today.` : 'Day 1 starts today. Seven in a row lights the first badge.')
+    : !done ? `${run}-day streak. Do it today or it resets.`
+    : left === 1 ? `One more day to ${i === 0 ? 'your first badge' : `level ${i + 2}`}!` : `${left} days to ${i === 0 ? 'your first badge' : `level ${i + 2}`}`;
   return (
-    <section className="card medals">
-      <div className="row-h"><h3>Medals</h3><span className="sub">21 days in a row = 1 medal</span></div>
-      <div className="md-row">{won.map(({ task, name, st }) => (
-        <div key={task.id} className="md"><Medal n={21} size={40} /><b>{name}</b><span>×{st.medals} · best {st.best} days</span></div>
+    <span className="lvl">
+      <span className="lvl-top"><b>{name}</b><span>🔥 {run} · best {best}</span></span>
+      <span className="lvl-bar"><i style={{ width: `${p * 100}%` }} /><em style={{ left: '100%' }}>{goal}</em></span>
+      <span className={`lvl-msg${run > 0 && !done ? ' warn' : ''}`}>{msg}</span>
+    </span>
+  );
+}
+
+/** Today's habits as a row of small paintings; tap one to jump to its card. */
+function HabitDots({ list }) {
+  const go = (id) => document.getElementById(`hc-${id}`)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  return (
+    <div className="hb-dots">{list.map((x) => (
+      <button key={x.task.id} className={x.credit >= 0.999 ? 'on' : ''} onClick={() => go(x.task.id)} aria-label={x.name} style={{ '--p': Math.min(1, x.credit) }}>
+        <img src={habitArt(x.task)} alt="" />
+      </button>
+    ))}</div>
+  );
+}
+
+/** A note from your partner, once. */
+function CheerBanner({ goTab }) {
+  const { S, A } = useStore();
+  const P = S.partner;
+  const c = P && (S.cheers || []).find((x) => x.from_id === P.id && !x.seen_at);
+  if (!c) return null;
+  return (
+    <section className="cheer-banner">
+      <span className="cb-i">{c.kind === 'nudge' ? '🔔' : '👏'}</span>
+      <button className="cb-b" onClick={() => goTab?.('together')}><b>{P.name}</b><span>{c.text || (c.kind === 'nudge' ? 'nudged you. Your move!' : 'sent you a high-five')}</span></button>
+      <button className="cb-back" onClick={() => { A.sendCheer('clap', 'Thank you!'); A.seeCheers(); }}>👏 Back</button>
+    </section>
+  );
+}
+
+/** You and your partner today, in one glance. */
+function PartnerStrip({ goTab }) {
+  const { S, today } = useStore();
+  if (!S.couple) return null;
+  if (!S.partner) {
+    return (
+      <button className="pstrip invite" onClick={() => goTab?.('together')}>
+        <span className="ps-ic">👫</span><span className="ps-b"><b>Build habits together</b><small>Pair with your partner: race, share goals, cheer each other on</small></span><span className="ps-go">›</span>
+      </button>
+    );
+  }
+  const r = race(S, today), P = S.partner;
+  return (
+    <button className="pstrip" onClick={() => goTab?.('together')}>
+      <Enso v={r.mineToday.score} size={52} label={`${r.mineToday.done}`} />
+      <span className="ps-b"><b>You {r.mineToday.done}/{r.mineToday.total} · {P.name} {r.theirsToday.done}/{r.theirsToday.total}</b>
+        <small>{r.first ? `${r.first === 'me' ? 'You' : P.name} finished first today 👑` : r.week.me === r.week.them ? 'Tied this week' : r.week.me > r.week.them ? `You lead the week by ${r.week.me - r.week.them}` : `${P.name} leads the week by ${r.week.them - r.week.me}`}</small></span>
+      <Enso v={r.theirsToday.score} size={52} label={`${r.theirsToday.done}`} color="var(--r2)" />
+    </button>
+  );
+}
+
+/** To-dos live in a sheet now; this is the way in. Not part of the score. */
+function TodoTouch() {
+  const { S, today, open } = useStore();
+  const open_ = S.tasks.filter((t) => t.type === 'todo' && !t.archived && !S.tasks.some((x) => x.carried_from === t.id)
+    && !(t.on_day && S.days[t.on_day]?.tlogs[t.id]?.done) && (!t.on_day || t.on_day <= today));
+  const done = S.tasks.filter((t) => t.type === 'todo' && !t.archived && t.on_day === today && S.days[today]?.tlogs[t.id]?.done).length;
+  return (
+    <button className="todo-touch" onClick={() => open('todos')}>
+      <span className="tt-ic">☑︎</span>
+      <span className="tt-b"><b>To-do</b><small>{open_.length ? open_.slice(0, 2).map((t) => t.name).join(' · ') + (open_.length > 2 ? ` +${open_.length - 2}` : '') : done ? `${done} done today. Nice.` : 'Nothing on the list'}</small></span>
+      <span className="tt-n">{open_.length || '+'}</span>
+    </button>
+  );
+}
+
+/** What the app still needs from you today. Each item disappears once it's logged. */
+function ToRecord() {
+  const { S, today, calc, open } = useStore();
+  const seen = useRef({});          // last render's items, so a logged one can pop before it goes
+  const [, force] = useState(0);
+  const c = calc(today);
+  const h = new Date().getHours();
+  const items = [];
+  if (!c.sleep && h >= 4) items.push(['sleep', '🌙', 'Sleep', 'hours and sleep score', () => open('sleep')]);
+  else if (c.sleep && c.log.sleep_score == null) items.push(['score', '✨', 'Sleep score', `${c.sleep} h logged, add the score`, () => open('sleep')]);
+  if (c.weight == null && h >= 4) items.push(['weight', '⚖️', 'Weight', 'before breakfast is best', () => open('weightPage')]);
+  if (c.steps == null && h >= 18) items.push(['steps', '👣', 'Steps', 'sync from Apple Watch', runShortcut]);
+  const miss = catchUpDays(S, today).filter((d) => d.k >= lastN(14, parse(today))[0]);
+  if (miss.length) items.push(['catch', '🗓️', `Catch up ${miss.length}`, 'fill missed days in one tap', () => open('catchUp')]);
+  const ids = items.map((x) => x[0]);
+  const leaving = Object.values(seen.current).filter((x) => !ids.includes(x[0]) && !x.gone);
+  useEffect(() => {
+    if (!leaving.length) { seen.current = Object.fromEntries(items.map((x) => [x[0], x])); return undefined; }
+    const tm = setTimeout(() => { leaving.forEach((x) => { x.gone = true; }); seen.current = Object.fromEntries(items.map((x) => [x[0], x])); force((n) => n + 1); }, 450);
+    return () => clearTimeout(tm);
+  });
+  const show = [...items.map((x) => [...x, false]), ...leaving.map((x) => [...x.slice(0, 5), true])];
+  if (!show.length) return null;
+  return (
+    <section className="to-record">
+      <div className="tr-h"><h3>To record</h3><span className="sub">{items.length ? `${items.length} left` : 'all done ✓'}</span></div>
+      <div className="tr-row">{show.map(([id, e, l, sub, go, pop]) => (
+        <button key={id} className={`tr-item${pop ? ' pop' : ''}`} onClick={go} title={sub}><span className="tr-e">{e}</span><b>{l}</b><span className="tr-plus">+</span></button>
       ))}</div>
     </section>
   );
 }
 
-/** Last night's sleep and this morning's weight, one tap to log either. */
-function BodyStrip() {
-  const { S, today, calc, open } = useStore();
-  const c = calc(today), t = S.targets;
-  const lastW = Object.keys(S.days).sort().reverse().map((k) => [k, S.days[k].log?.weight]).find(([, w]) => w != null);
-  const sc = c.log.sleep_score;
-  const sp = c.sleep ? Math.min(1, c.sleep / (t.sleep || 8)) : 0;
-  return (
-    <section className="body-strip">
-      <button className={`bs-tile sleep${c.sleep ? '' : ' empty'}`} onClick={() => open('sleep')}>
-        <span className="bs-ic"><Icon name="moon" size={18} /></span>
-        <span className="bs-b"><span className="bs-l">Sleep</span>
-          {c.sleep ? <b>{c.sleep}<small> h</small>{sc != null && <em className={sc >= 80 ? 'good' : sc >= 60 ? 'ok' : 'bad'}>{sc}</em>}</b> : <b className="bs-add">Log sleep</b>}
-          <span className="bs-s">{c.log.wake_time ? `up at ${c.log.wake_time.slice(0, 5)}` : c.sleep ? `of ${t.sleep} h` : 'last night'}</span></span>
-        {c.sleep > 0 && <span className="bs-bar"><i style={{ width: `${sp * 100}%` }} /></span>}
-      </button>
-      <button className={`bs-tile weight${c.weight != null ? '' : ' empty'}`} onClick={() => open('weightPage')}>
-        <span className="bs-ic"><Icon name="scale" size={18} /></span>
-        <span className="bs-b"><span className="bs-l">Weight</span>
-          {c.weight != null ? <b>{c.weight.toFixed(1)}<small> kg</small></b> : <b className="bs-add">Weigh in</b>}
-          <span className="bs-s">{c.weight != null ? 'today' : lastW ? `last ${Number(lastW[1]).toFixed(1)} kg` : 'before breakfast'}</span></span>
-      </button>
-    </section>
-  );
-}
-
-export default function Home() {
+export default function Home({ goTab }) {
   const { S, today, calc, open } = useStore();
   const c = calc(today), t = S.targets;
   const sts = habitStreaks(S, today);
@@ -154,11 +247,15 @@ export default function Home() {
   const days = lastN(7, parse(today));
   const msg = !list.length ? 'Add a habit to start.' : doneN === list.length ? 'Everything done. Perfect day!' : list.length - doneN === 1 ? 'One left. Finish it.' : doneN ? `${list.length - doneN} left today.` : 'Start with the easiest one.';
   const R = 40, C = 2 * Math.PI * R;
+  const streaks = list.filter((x) => x.st?.run >= 2).sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999) || b.st.run - a.st.run).slice(0, 4);
+  const chals = Object.fromEntries((S.challenges || []).filter((x) => x.status === 'active').map((x) => [x.task_id, challengeProgress(S, x, today)]));
 
   return (
     <>
+      <QuoteCard />
+      <CheerBanner goTab={goTab} />
       <Alerts k={today} />
-      <section className={`card hb-hero${doneN === list.length && list.length ? ' perfect' : ''}`}>
+      <section className={`card hb-hero${doneN === list.length && list.length ? ' perfect' : ''}`} onClick={(e) => { if (!e.target.closest('.hb-week')) open('insights', { m: 'score' }); }} role="button" tabIndex={0} aria-label="See your numbers">
         <span className="hb-ring">
           <svg viewBox="0 0 100 100" aria-hidden="true">
             <circle cx="50" cy="50" r={R} className="sr-trk" />
@@ -169,6 +266,9 @@ export default function Home() {
         <div className="hb-b">
           <div className="hb-msg">{msg}</div>
           <div className="sub">Day score {pct(c.score)}{perfect ? ` · ${perfect} perfect day${perfect > 1 ? 's' : ''} in a row` : ''}</div>
+          {streaks.length > 0 && <div className="hb-streaks">{streaks.map((x) => (
+            <span key={x.task.id} className={x.credit >= 0.999 ? 'safe' : 'risk'} title={x.credit >= 0.999 ? 'Done today' : 'Not done yet today'}>🔥 {x.st.run} <em>{shortName(x.task)}</em></span>
+          ))}</div>}
           <div className="hb-week">{days.map((k) => {
             const s = calc(k).score;
             return (
@@ -180,15 +280,23 @@ export default function Home() {
         </div>
       </section>
 
-      <BodyStrip />
+      <ToRecord />
+      <TodoTouch />
 
-      <section className="hb-list" aria-label="Today's habits">
-        {sorted.map((x) => <HabitRow key={x.task.id} task={x.task} credit={x.credit} st={x.st} />)}
-        <button className="hb-add" onClick={() => open('task')}><Icon name="check" size={16} /> Add a habit</button>
+      <section className="hb-sec" aria-label="Today's habits">
+        <div className="hb-lh"><h3>Today's practice</h3><button className="link" onClick={() => open('task')}>+ Habit</button></div>
+        <HabitDots list={sorted} />
+        <div className="hb-carousel">
+          {sorted.map((x, i) => <HabitCard key={x.task.id} task={x.task} credit={x.credit} st={x.st} chal={chals[x.task.id]} />)}
+          <button className="hc2 hc2-add" onClick={() => open('task')}><span>+</span>Add a habit</button>
+        </div>
       </section>
 
-      <Medals list={list} />
-      <Celebrate list={list} />
+      <PartnerStrip goTab={goTab} />
+
+      <Challenges />
+      <Recap />
+      <WinCelebration />
     </>
   );
 }

@@ -4,6 +4,7 @@ import { useStore } from '../store.jsx';
 import { Check } from '../components/ui.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { addDays, key, parse, short } from '../lib/dates.js';
+import Lists from './Lists.jsx';
 
 const WHEN = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['someday', 'Someday']];
 
@@ -104,7 +105,21 @@ function Group({ title, items, done, empty, collapsible }) {
   );
 }
 
-export default function Todos() {
+export default function TodosTab({ goTab }) {
+  const [view, setView] = useState(() => { try { return localStorage.getItem('dh.todoview') || 'tasks'; } catch { return 'tasks'; } });
+  const pick = (v) => { setView(v); try { localStorage.setItem('dh.todoview', v); } catch { /* ignore */ } };
+  return (
+    <>
+      <div className="seg seg2" role="group" aria-label="To-do or lists">
+        <button aria-pressed={view === 'tasks'} onClick={() => pick('tasks')}>Tasks</button>
+        <button aria-pressed={view === 'lists'} onClick={() => pick('lists')}>Lists & library</button>
+      </div>
+      {view === 'tasks' ? <Todos /> : <Lists goTab={goTab} />}
+    </>
+  );
+}
+
+function Todos() {
   const g = useTodos();
   const total = g.today.length + g.doneToday;
   const p = total ? g.doneToday / total : 0;

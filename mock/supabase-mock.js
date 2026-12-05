@@ -49,8 +49,9 @@ function seed() {
     { name: 'Log all meals and close the day', type: 'auto', auto_key: 'closed', weight: 1 },
     { name: '10,000 steps', type: 'auto', auto_key: 'steps', image_url: '/art/steps.svg' },
     { name: 'Apply to 20 jobs', type: 'number', target: 20, unit: 'jobs', image_url: '/art/jobs.svg' },
+    { name: 'Supplements', type: 'check', image_url: '/art/supplements.svg' },
   ].map((t, i) => ({ id: uuid(), ...u, days: ALL, auto_key: null, target: null, unit: null, list_id: null, sort: i, ...t, weight: 1,
-    archived: !['Workout', 'Protein', 'Water', 'Read', '10,000 steps', 'Apply to 20 jobs'].includes(t.name) }));
+    archived: !['Workout', 'Protein', 'Water', 'Read', '10,000 steps', 'Apply to 20 jobs', 'Supplements'].includes(t.name) }));
   db.tasks.push(...T);
   const AV = [{ id: uuid(), ...u, name: 'Alcohol', type: 'avoid', weight: 3, unit: 'drinks', icon: 'drink', days: ALL, sort: 90, archived: false },
     { id: uuid(), ...u, name: 'Smoking', type: 'avoid', weight: 3, unit: 'cigarettes', icon: 'smoke', days: ALL, sort: 91, archived: false }];
@@ -61,6 +62,15 @@ function seed() {
   const bk = (title, author, total, read, status, sort) => ({ id: uuid(), ...u, title, author, total_pages: total, pages_read: read, status, cover_url: null, sort });
   db.books = [bk('Strategy Rules', 'David Yoffie & Michael Cusumano', 250, 150, 'reading', 0), bk('Meditations', 'Marcus Aurelius', 254, 0, 'next', 1),
     bk('The Cold Start Problem', 'Andrew Chen', 368, 368, 'read', 2), bk('The Almanack of Naval Ravikant', 'Eric Jorgenson', 244, 244, 'read', 3)];
+  const tk = (n) => T.find((t) => t.name === n)?.id;
+  const ago = (n) => key(addDays(new Date(), -n));
+  db.challenges = [
+    { id: uuid(), ...u, task_id: tk('Water'), title: 'Drink 3 L water', status: 'won', goal: 7, started_on: ago(20), won_on: ago(9), sort: 0 },
+    { id: uuid(), ...u, task_id: tk('Read'), title: 'Read 25 pages', status: 'active', goal: 7, started_on: ago(9), won_on: null, sort: 1 },
+    { id: uuid(), ...u, task_id: tk('Protein'), title: 'Hit protein', status: 'active', goal: 7, started_on: ago(5), won_on: null, sort: 2 },
+    { id: uuid(), ...u, task_id: tk('Workout'), title: 'Workout 45 min', status: 'next', goal: 7, started_on: null, won_on: null, sort: 3 },
+    { id: uuid(), ...u, task_id: null, title: 'No sugar after 8 pm', status: 'next', goal: 7, started_on: null, won_on: null, sort: 4 },
+  ];
   db.book_notes = [{ id: uuid(), ...u, book_id: db.books[0].id, day: key(addDays(new Date(), -1)), pages: 20, note: 'Look forward, reason back. Big bets, without betting the company.', created_at: new Date().toISOString() }];
   db.plan_days = PLAN.map((r) => ({ ...r, user_id: UID, checked: [], status: 'planned' }));
   [['sleep', '07:30:00'], ['weight', '08:00:00'], ['routine', '09:30:00'], ['water', '12:00:00'], ['water', '16:00:00'], ['close_day', '21:30:00']]
@@ -88,6 +98,49 @@ function seed() {
     db.task_logs.push({ ...u, day: k, task_id: T[7].id, done: rd, value: rd ? 25 : Math.floor(r() * 24), items: [] });
     if (i <= 5) db.day_logs[db.day_logs.length - 1].water_ml = 3000;
   }
+  // strength sets: 5 exercises over ~4 weeks, slowly getting stronger
+  db.workout_sets = [];
+  const EX = [['Bench press', 40, 8], ['Squat', 50, 8], ['Lat pulldown', 35, 10], ['Shoulder press', 14, 10], ['Romanian deadlift', 45, 10]];
+  for (let i = 26; i >= 1; i -= 2) {
+    const k2 = key(addDays(now, -i));
+    EX.filter((_, j) => (i + j) % 3 !== 0).forEach(([ex, w0, r0], j) => {
+      db.workout_sets.push({ id: uuid(), ...u, day: k2, exercise: ex, weight: w0 + Math.floor((26 - i) / 6) * 2.5, reps: r0 + ((i + j) % 3), sets: 3, created_at: new Date().toISOString() });
+    });
+  }
+  // check-ups: blood panel twice, BP, dental
+  db.health_records = [
+    { id: uuid(), ...u, type: 'bp', date: key(addDays(now, -40)), vals: { sys: 128, dia: 84, pulse: 72 }, note: null },
+    { id: uuid(), ...u, type: 'bp', date: key(addDays(now, -9)), vals: { sys: 122, dia: 80, pulse: 68 }, note: null },
+    { id: uuid(), ...u, type: 'dental', date: key(addDays(now, -170)), vals: {}, note: 'Cleaning, all fine' },
+  ];
+  [['HbA1c', 5.9, 5.6, '%'], ['LDL', 132, 118, 'mg/dL'], ['HDL', 41, 45, 'mg/dL'], ['Triglycerides', 168, 139, 'mg/dL'], ['Vitamin D', 18, 31, 'ng/mL'], ['Vitamin B12', 260, 340, 'pg/mL'], ['TSH', 2.1, 2.3, 'µIU/mL']]
+    .forEach(([name, a, b, unit]) => { db.blood_results.push({ id: uuid(), ...u, date: key(addDays(now, -200)), name, value: a, unit }, { id: uuid(), ...u, date: key(addDays(now, -20)), name, value: b, unit }); });
+
+  // couples: Meera, the partner, with her own shared habits and day scores
+  const MID = 'meera-0000';
+  db.partner = { id: MID, name: 'Meera' };
+  const readTask = T.find((t) => t.name === 'Read');
+  const team = { id: uuid(), members: [UID, MID], created_by: UID, title: 'Read together', art: '/art/read.svg', weekly_target: 10, archived: false, created_at: new Date().toISOString() };
+  db.team_habits = [team]; readTask.team_id = team.id;
+  db.habit_days = []; db.daily_scores = []; db.cheers = [];
+  const MH = [['m1', 'Yoga 20 min', '/art/meditate.svg', 0.8], ['m2', 'Drink 2.5 L water', '/art/water.svg', 0.7], ['m3', 'Read 20 pages', '/art/read.svg', 0.72], ['m4', '8,000 steps', '/art/steps.svg', 0.75], ['m5', 'No sugar', '/art/plant.svg', 0.6]];
+  for (let i = 0; i <= 30; i++) {
+    const k2 = key(addDays(now, -i));
+    const rows = MH.map(([id, name, art, pr]) => {
+      const credit = i === 0 ? (id === 'm3' || id === 'm5' ? 1 : id === 'm2' ? 0.6 : 0.4) : r() < pr ? 1 : 0.3 + r() * 0.5;
+      return { user_id: MID, day: k2, task_id: id, team_id: id === 'm3' ? team.id : null, name, art, credit, line: credit >= 1 ? 'Done' : `${Math.round(credit * 100)}%` };
+    });
+    db.habit_days.push(...rows);
+    const done = rows.filter((x) => x.credit >= 1).length;
+    db.daily_scores.push({ user_id: MID, day: k2, score: rows.reduce((a, x) => a + x.credit, 0) / rows.length, done, total: rows.length, finished_at: done === rows.length ? `${k2}T15:10:00Z` : null });
+  }
+  db.cheers.push({ id: uuid(), from_id: MID, to_id: UID, kind: 'clap', text: 'Proud of you for the water streak!', created_at: new Date(Date.now() - 3 * 36e5).toISOString(), seen_at: null },
+    { id: uuid(), from_id: MID, to_id: UID, kind: 'nudge', text: 'Reading tonight? I\'m on chapter 6.', created_at: new Date(Date.now() - 40 * 6e4).toISOString(), seen_at: null });
+  // a few forgotten days, so Catch up has something to do
+  const gone = [3, 4, 9].map((i) => key(addDays(now, -i)));
+  ['day_logs', 'food_logs', 'workouts', 'task_logs'].forEach((t) => { db[t] = db[t].filter((r) => !gone.includes(r.day)); });
+  const supT = T.find((t) => t.name === 'Supplements');
+  for (let i = 30; i >= 1; i--) { const k3 = key(addDays(now, -i)); if (!gone.includes(k3) && r() < 0.8) db.task_logs.push({ ...u, day: k3, task_id: supT.id, done: true, value: null, items: [] }); }
   const k = key(now);
   db.food_logs.push({ id: uuid(), ...u, day: k, food_id: fid.poha, qty: 1, meal: 'Breakfast', is_default: true }, { id: uuid(), ...u, day: k, food_id: fid.coffee, qty: 2, meal: 'Breakfast', is_default: true }, { id: uuid(), ...u, day: k, food_id: fid.shake, qty: 1, meal: 'Breakfast' });
   db.day_logs.push({ ...u, day: k, autofilled: ['Breakfast'], water_ml: 1250, sleep_hours: null, weight: null, active_kcal: 220, steps: 3100, closed: false, rest: false });
@@ -95,7 +148,7 @@ function seed() {
 }
 
 const DB = seed();
-const PK = { plan_days: ['user_id', 'day'], day_logs: ['user_id', 'day'], task_logs: ['user_id', 'day', 'task_id'], push_subscriptions: ['endpoint'], profiles: ['id'] };
+const PK = { habit_days: ['user_id', 'day', 'task_id'], daily_scores: ['user_id', 'day'], plan_days: ['user_id', 'day'], day_logs: ['user_id', 'day'], task_logs: ['user_id', 'day', 'task_id'], push_subscriptions: ['endpoint'], profiles: ['id'] };
 
 class Q {
   constructor(t) { this.t = t; this.f = []; this.op = 'select'; this.payload = null; this.one = null; this.rng = null; this.ord = null; this.ret = false; this.conf = null; }
@@ -149,9 +202,16 @@ const storage = { from: () => ({
 export function createClient() {
   return {
     from: (t) => new Q(t),
+    rpc: async (fn, args) => {
+      if (fn === 'partner_info') return { data: DB.partner ? [DB.partner] : [], error: null };
+      if (fn === 'my_invite_code') return { data: 'K7Q2MX', error: null };
+      if (fn === 'pair_with') { DB.partner = { id: 'meera-0000', name: 'Meera' }; return { data: 'Meera', error: null }; }
+      if (fn === 'unpair') { DB.partner = null; return { data: null, error: null }; }
+      return { data: false, error: null };
+    },
     storage,
     auth: {
-      getSession: async () => ({ data: { session } }),
+      getSession: async () => ({ data: { session: typeof location !== 'undefined' && location.search.includes('out') ? null : session } }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       signOut: async () => ({ error: null }),
       signInWithOtp: async () => ({ error: null }),

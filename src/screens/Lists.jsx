@@ -34,7 +34,7 @@ export default function Lists() {
 
 function Overview({ open: go }) {
   const { S, today, calc, open } = useStore();
-  const foods = S.foods.filter((f) => !f.archived), wts = S.wtypes.filter((w) => !w.archived), tasks = S.tasks.filter((t) => !t.archived);
+  const wts = S.wtypes.filter((w) => !w.archived), tasks = S.tasks.filter((t) => !t.archived);
   const c = calc(today);
   const stack = (arr) => (
     <span className="lib-stack">{arr.slice(0, 3).map((x, i) => <span key={i} style={{ zIndex: 3 - i }}><Thumb src={x.src} icon={x.icon} size="sm" /></span>)}</span>
@@ -53,14 +53,10 @@ function Overview({ open: go }) {
   return (
     <>
       <div className="lib">
-        <button className="lib-card t-orange" onClick={() => go('foods')}>
-          {stack(foods.map((f) => ({ src: f.image_url, icon: f.icon || 'bowl' })))}<b>{foods.length}</b><span>Foods</span></button>
-        <button className="lib-card t-teal" onClick={() => go('workouts')}>
-          {stack(wts.map((w) => ({ src: w.image_url, icon: iconForWorkout(w.area) })))}<b>{wts.length}</b><span>Workouts</span></button>
         <button className="lib-card t-amber" onClick={() => open('books')}>
           <span className="lib-stack">{(S.books || []).slice(0, 3).map((b) => <span key={b.id}><Cover book={b} size="xs" /></span>)}</span><b>{(S.books || []).length}</b><span>Books</span></button>
         <button className="lib-card t-violet" onClick={() => go('tasks')}>
-          {stack(tasks.map((t) => ({ src: t.image_url, icon: taskIcon(t) })))}<b>{tasks.length}</b><span>Tasks</span></button>
+          {stack(tasks.map((t) => ({ src: t.image_url, icon: taskIcon(t) })))}<b>{tasks.length}</b><span>Habits & tasks</span></button>
       </div>
       <h2 className="sec-h">Lists</h2>
       <TileGrid>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { parse } from '../lib/dates.js';
 const fmt = (n) => Math.round(n).toLocaleString('en-IN');
 
 export function LineChart({ pts, color = 'var(--r2)', aria = 'Trend', goal }) {
@@ -79,13 +80,29 @@ const pathOf = (P) => P.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1]
  * Bars for each day plus an optional line on its own scale.
  * rows: [{ label, title, bar, line }]  ·  bars with null are "no data".
  */
+/** Round a max up to a friendly number and give 3 ticks: 0, half, max. */
+function niceTicks(max) {
+  if (!(max > 0)) return [0, 0.5, 1];
+  const p = Math.pow(10, Math.floor(Math.log10(max))), m = max / p;
+  const top = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+  return [0, top / 2, top];
+}
+const tickFmt = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : v < 10 && v % 1 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toLocaleString('en-IN'));
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Bars for each day plus an optional line on its own scale (right axis).
+ * rows: [{ label, title, bar, line }]  ·  bars with null are "no data".
+ * Units show on the axes; a legend sits under the chart.
+ */
 export function ComboChart({ rows, target, barColor = 'var(--r3)', lineColor = 'var(--r2)', barUnit = '', lineUnit = '', lineName, barName, avgLine, aria }) {
   const [sel, setSel] = useState(null);
-  const W = 320, H = 160, pl = 30, pr = lineName ? 30 : 8, pt = 14, pb = 20;
+  const W = 320, H = 170, pl = 34, pr = lineName ? 34 : 10, pt = 18, pb = 22;
   const bars = rows.map((r) => r.bar), lines = rows.map((r) => r.line);
   const avg = avgLine ? rolling(bars) : null;
-  const bhi = Math.max(1, target || 0, ...bars.filter((v) => v != null)) * 1.1;
-  const lhi = Math.max(1, ...lines.filter((v) => v != null)) * 1.1;
+  const bt = niceTicks(Math.max(target || 0, ...bars.filter((v) => v != null)) * 1.05);
+  const lt = niceTicks(Math.max(0, ...lines.filter((v) => v != null)) * 1.05);
+  const bhi = bt[2], lhi = lt[2];
   const yb = (v) => pt + ((bhi - v) * (H - pt - pb)) / bhi;
   const yl = (v) => pt + ((lhi - v) * (H - pt - pb)) / lhi;
   const bw = (W - pl - pr) / rows.length;
@@ -94,25 +111,29 @@ export function ComboChart({ rows, target, barColor = 'var(--r3)', lineColor = '
   const LP = lineName ? rows.map((r, i) => (r.line == null ? null : [cx(i), yl(r.line)])).filter(Boolean) : [];
   const AP = avg ? avg.map((v, i) => (v == null ? null : [cx(i), yb(v)])).filter(Boolean) : [];
   const s = sel != null ? rows[sel] : null;
+  const bu = barUnit.trim(), lu = lineUnit.trim();
+  const fmtV = (v, u) => (v == null ? '—' : `${v < 10 && v % 1 ? (Math.round(v * 10) / 10) : Math.round(v).toLocaleString('en-IN')}${u}`);
+  const xLabel = (r, i) => (i === 0 && r.k ? `${parse(r.k).getDate()} ${MON[parse(r.k).getMonth()]}` : r.label);
   return (
     <div className="dchart">
       <div className="dc-read">{s
-        ? <><b>{s.title}</b>{barName && <span><i style={{ background: barColor }} />{s.bar != null ? `${Math.round(s.bar)}${barUnit}` : '—'} {barName}</span>}
-          {lineName && <span><i className="ln" style={{ background: lineColor }} />{s.line != null ? `${Math.round(s.line)}${lineUnit}` : '—'} {lineName}</span>}</>
-        : <span className="sub">Tap a day to see its numbers</span>}</div>
+        ? <><b>{s.title}</b>{barName && <span><i style={{ background: barColor }} />{fmtV(s.bar, barUnit)} {barName}</span>}
+          {lineName && <span><i className="ln" style={{ background: lineColor }} />{fmtV(s.line, lineUnit)} {lineName}</span>}</>
+        : <span className="sub">Tap a bar to see that day</span>}</div>
       <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={aria}>
-        <line className="grid" x1={pl} x2={W - pr} y1={yb(0)} y2={yb(0)} />
-        <text x={pl - 5} y={yb(0) + 3} textAnchor="end">0</text>
-        <text x={pl - 5} y={yb(bhi / 1.1) + 3} textAnchor="end">{fmt(bhi / 1.1)}</text>
-        {lineName && <text x={W - pr + 5} y={yl(lhi / 1.1) + 3} style={{ fill: lineColor }}>{fmt(lhi / 1.1)}</text>}
-        {target ? <><line className="goal" x1={pl} x2={W - pr} y1={yb(target)} y2={yb(target)} /><text x={pl - 5} y={yb(target) + 3} textAnchor="end" className="tg">{fmt(target)}</text></> : null}
+        {bu && <text x={pl - 5} y={9} textAnchor="end" className="ax-u">{bu}</text>}
+        {lineName && lu && <text x={W - pr + 5} y={9} className="ax-u" style={{ fill: lineColor }}>{lu}</text>}
+        {bt.map((v) => <g key={v}><line className="grid" x1={pl} x2={W - pr} y1={yb(v)} y2={yb(v)} /><text x={pl - 5} y={yb(v) + 3} textAnchor="end">{tickFmt(v)}</text></g>)}
+        {lineName && lt.slice(1).map((v) => <text key={v} x={W - pr + 5} y={yl(v) + 3} style={{ fill: lineColor }}>{tickFmt(v)}</text>)}
+        {target ? <><line className="goal" x1={pl} x2={W - pr} y1={yb(target)} y2={yb(target)} />
+          <text x={pl + 4} y={yb(target) - 4} textAnchor="start" className="tg">target {tickFmt(target)}{bu ? ` ${bu}` : ''}</text></> : null}
         {rows.map((r, i) => {
           const w = Math.max(2, bw * 0.62), x = cx(i) - w / 2, v = r.bar || 0;
           return (
             <g key={i}>
               {r.bar != null && <rect x={x.toFixed(1)} y={yb(v).toFixed(1)} width={w.toFixed(1)} height={Math.max(1, yb(0) - yb(v)).toFixed(1)} rx={Math.min(3, w / 3)}
                 fill={barColor} opacity={sel === i ? 1 : target && v >= target ? 0.95 : 0.6} />}
-              {(i % every === 0 || i === rows.length - 1) && <text x={cx(i).toFixed(1)} y={H - 5} textAnchor="middle">{r.label}</text>}
+              {(i % every === 0 || i === rows.length - 1) && <text x={cx(i).toFixed(1)} y={H - 6} textAnchor="middle">{xLabel(r, i)}</text>}
               <rect x={(cx(i) - bw / 2).toFixed(1)} y="0" width={bw.toFixed(1)} height={H} fill="transparent" onClick={() => setSel(sel === i ? null : i)} />
             </g>
           );
@@ -122,6 +143,12 @@ export function ComboChart({ rows, target, barColor = 'var(--r3)', lineColor = '
         {LP.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={rows.length > 31 ? 1.5 : 2.6} fill={lineColor} pointerEvents="none" />)}
         {sel != null && <line x1={cx(sel)} x2={cx(sel)} y1={pt} y2={H - pb} stroke="var(--ink)" strokeOpacity=".25" pointerEvents="none" />}
       </svg>
+      <div className="dc-legend">
+        {barName && <span><i style={{ background: barColor }} />{barName}{bu ? ` (${bu})` : ''}</span>}
+        {avgLine && <span><i className="ln" style={{ background: barColor }} />7-day average</span>}
+        {lineName && <span><i className="ln dot" style={{ background: lineColor }} />{lineName}{lu ? ` (${lu}, right)` : ''}</span>}
+        {target ? <span><i className="dash" />target</span> : null}
+      </div>
     </div>
   );
 }

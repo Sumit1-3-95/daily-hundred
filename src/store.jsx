@@ -4,12 +4,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, supabase } from './lib/supabase.js';
 import { addDays, key, parse, todayKey } from './lib/dates.js';
-import { calcDay, emptyDay } from './lib/calc.js';
+import { calcDay, emptyDay, taskName } from './lib/calc.js';
+import { habitArt } from './lib/art.js';
+import { byTitle } from './lib/challenges.js';
 import { MEAL_DUE, mealPlan } from './lib/mealplan.js';
 import { MEALS } from './lib/dates.js';
 
 const DEFAULT_TARGETS = { bmr: 1605, deficit: 500, workoutMin: 45, protein: 100, kcal: 2000, water: 3000, sleep: 8, activeKcal: 400, steps: 8000, goalWeight: 71.5, startWeight: 77.1 };
 const HISTORY_DAYS = 120;
+
+/** A short, partner-safe line for a shared habit: progress only, no private numbers beyond the habit itself. */
+function shareLine(task, c, S, credit) {
+  if (credit >= 0.999) return 'Done';
+  if (task.type === 'number') return `${Number(c.d.tlogs[task.id]?.value) || 0} of ${task.target}${task.unit ? ` ${task.unit}` : ''}`;
+  if (task.type === 'auto') return `${Math.round(credit * 100)}%`;
+  return credit > 0 ? `${Math.round(credit * 100)}%` : 'Not yet';
+}
 
 const Ctx = createContext(null);
 export const useStore = () => useContext(Ctx);
@@ -67,14 +77,22 @@ export function StoreProvider({ session, children }) {
         fetchAll(() => supabase.from('book_notes').select('*').eq('user_id', uid).order('created_at', { ascending: false })),
       ]);
     } catch { books = null; bookNotes = []; }
+    // challenges are optional (migration 0013)
+    let challenges = null;
+    try { challenges = await fetchAll(() => supabase.from('challenges').select('*').eq('user_id', uid).order('sort')); } catch { challenges = null; }
+    const couple = await loadCouple();
+    // strength sets and check-ups are optional (migration 0015)
+    let sets = null, records = null;
+    try { sets = await fetchAll(() => supabase.from('workout_sets').select('*').eq('user_id', uid).order('day')); } catch { sets = null; }
+    try { records = await fetchAll(() => supabase.from('health_records').select('*').eq('user_id', uid).order('date')); } catch { records = null; }
     const S = {
-      uid, profile: profile || { id: uid, name: '' },
+      uid, email: session.user.email, ...couple, sets, records, profile: profile || { id: uid, name: '' },
       targets: { ...DEFAULT_TARGETS, ...(profile?.targets || {}) },
       foods, foodsById: Object.fromEntries(foods.map((f) => [f.id, f])),
       wtypes, tasks, lists: lists.sort((a, b) => a.sort - b.sort), items: items.sort((a, b) => a.sort - b.sort),
       nudges: nudges.sort((a, b) => a.at_time.localeCompare(b.at_time)), scans, blood, days: {},
       plan: Object.fromEntries(plan.map((p) => [p.day, p])),
-      books, bookNotes,
+      books, bookNotes, challenges,
     };
     const day = (k) => (S.days[k] ||= emptyDay());
     dayLogs.forEach((r) => { day(r.day).log = r; });
@@ -82,7 +100,74 @@ export function StoreProvider({ session, children }) {
     workouts.forEach((r) => day(r.day).workouts.push(r));
     taskLogs.forEach((r) => { day(r.day).tlogs[r.task_id] = r; });
     ref.current = S;
+    // name given at sign-up
+    const nm = session.user.user_metadata?.name;
+    if (!S.profile.name && nm) supabase.from('profiles').update({ name: nm }).eq('id', uid).then(() => { S.profile.name = nm; render(); });
   }
+
+  /** Partner, their shared habits and day scores, together habits and cheers (migration 0014; optional). */
+  async function loadCouple() {
+    const since = key(addDays(new Date(), -35));
+    const pi = await supabase.rpc('partner_info');
+    if (pi.error) return { couple: false, partner: null, pDays: {}, pScores: {}, teams: [], cheers: [], myScores: {} };
+    const partner = pi.data?.[0] ? { id: pi.data[0].id, name: pi.data[0].name } : null;
+    const [teams, cheers, myScores, pRows, pScores] = await Promise.all([
+      fetchAll(() => supabase.from('team_habits').select('*').eq('archived', false).order('created_at')).catch(() => []),
+      fetchAll(() => supabase.from('cheers').select('*').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false })).catch(() => []),
+      fetchAll(() => supabase.from('daily_scores').select('*').eq('user_id', uid).gte('day', since)).catch(() => []),
+      partner ? fetchAll(() => supabase.from('habit_days').select('*').eq('user_id', partner.id).gte('day', since)).catch(() => []) : [],
+      partner ? fetchAll(() => supabase.from('daily_scores').select('*').eq('user_id', partner.id).gte('day', since)).catch(() => []) : [],
+    ]);
+    const pDays = {};
+    pRows.forEach((r) => { (pDays[r.day] ||= []).push(r); });
+    return { couple: true, partner, pDays, pScores: Object.fromEntries(pScores.map((r) => [r.day, r])), myScores: Object.fromEntries(myScores.map((r) => [r.day, r])),
+      teams: teams.filter((t) => !partner || t.members.includes(partner.id)), cheers };
+  }
+  const refreshCouple = async () => { if (!ref.current) return; Object.assign(ref.current, await loadCouple()); render(); };
+
+  // Publish today's (and yesterday's) summary of SHARED habits for the partner to see. Only the summary leaves this phone.
+  const sent = useRef({});
+  const publish = useRef(null);
+  useEffect(() => {
+    const S0 = ref.current;
+    if (status !== 'ready' || !S0?.couple) return;
+    clearTimeout(publish.current);
+    publish.current = setTimeout(async () => {
+      const S = ref.current;
+      for (const k of [key(addDays(parse(today), -1)), today]) {
+        const c = calcDay(S, k, today);
+        const rows = c.scored.filter((x) => x.task.shared !== false).map((x) => ({
+          user_id: uid, day: k, task_id: x.task.id, team_id: x.task.team_id || null, name: taskName(x.task, S.targets),
+          art: habitArt(x.task), credit: Math.round(x.credit * 1000) / 1000, line: shareLine(x.task, c, S, x.credit),
+        }));
+        const fresh = rows.filter((r) => sent.current[`${k}|${r.task_id}`] !== JSON.stringify(r));
+        if (fresh.length) {
+          const { error } = await supabase.from('habit_days').upsert(fresh, { onConflict: 'user_id,day,task_id' });
+          if (!error) fresh.forEach((r) => { sent.current[`${k}|${r.task_id}`] = JSON.stringify(r); });
+        }
+        const hidden = c.scored.filter((x) => x.task.shared === false && sent.current[`${k}|${x.task.id}|hidden`] !== true);
+        if (hidden.length) {
+          await supabase.from('habit_days').delete().eq('user_id', uid).eq('day', k).in('task_id', hidden.map((x) => x.task.id));
+          hidden.forEach((x) => { sent.current[`${k}|${x.task.id}|hidden`] = true; delete sent.current[`${k}|${x.task.id}`]; });
+        }
+        const done = c.scored.filter((x) => x.credit >= 0.999).length;
+        const prev = S.myScores?.[k];
+        const sc = { user_id: uid, day: k, score: Math.round(c.score * 1000) / 1000, done, total: c.scored.length,
+          finished_at: prev?.finished_at || (c.scored.length && done === c.scored.length ? new Date().toISOString() : null) };
+        if (JSON.stringify(sc) !== sent.current[`score|${k}`]) {
+          const { data, error } = await supabase.from('daily_scores').upsert(sc, { onConflict: 'user_id,day' }).select().single();
+          if (!error) { sent.current[`score|${k}`] = JSON.stringify(sc); (S.myScores ||= {})[k] = data || sc; }
+        }
+      }
+    }, 1500);
+  });
+  // partner updates: refresh every 2 minutes while open
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    const i = setInterval(() => { if (document.visibilityState === 'visible') refreshCouple().catch(() => {}); }, 120000);
+    return () => clearInterval(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   // coming back to the app (e.g. after the Apple Health Shortcut ran): refresh, at most once a minute
   useEffect(() => {
@@ -255,6 +340,7 @@ export function StoreProvider({ session, children }) {
       commit(() => day(k).workouts.push(row));
       track('workout_logged', { source: w.source, minutes: w.minutes });
       cheer(k, before);
+      return row;
     },
     deleteWorkout: async (k, row) => {
       await q(supabase.from('workouts').delete().eq('id', row.id));
@@ -441,6 +527,48 @@ export function StoreProvider({ session, children }) {
     },
     skipPlan: (k) => A.savePlan(k, { status: 'skipped' }),
     reopenPlan: (k) => A.savePlan(k, { status: 'planned' }),
+    // ---------- challenges: up to 3 at a time, 7 days in a row wins the medal ----------
+    addChallenge: async ({ task_id = null, title }) => {
+      const sort = Math.max(0, ...(ref.current.challenges || []).map((c) => c.sort)) + 1;
+      const row = await q(supabase.from('challenges').insert({ user_id: uid, task_id, title, status: 'next', sort }).select().single());
+      commit((S) => { S.challenges = [...(S.challenges || []), row]; });
+      track('challenge_added', {});
+      return row;
+    },
+    startChallenge: async (id) => {
+      const S = ref.current, ch = S.challenges.find((c) => c.id === id);
+      if (S.challenges.filter((c) => c.status === 'active').length >= 3) { toast('Finish one of your 3 challenges first'); return; }
+      let task_id = ch.task_id;
+      if (!task_id || !S.tasks.some((t) => t.id === task_id && !t.archived)) {
+        const lib = byTitle(ch.title);
+        const have = lib && S.tasks.find((t) => !t.archived && t.type !== 'todo' && lib.match(t));
+        const t = have || await A.saveTask({ name: ch.title, type: 'check', weight: 1, days: [0, 1, 2, 3, 4, 5, 6], ...(lib?.habit || {}) });
+        task_id = t.id;
+      }
+      const row = await q(supabase.from('challenges').update({ status: 'active', started_on: today, task_id }).eq('id', id).select().single());
+      commit((S2) => { S2.challenges = S2.challenges.map((c) => (c.id === id ? row : c)); });
+      toast(`Challenge on: ${ch.title}, 7 days in a row`);
+      track('challenge_started', {});
+    },
+    /** Level 2: the same habit, now for 21 days; the 7 already done count. */
+    continueChallenge: async (ch) => {
+      const S = ref.current;
+      if ((S.challenges || []).filter((c) => c.status === 'active').length >= 3) { toast('All 3 slots are busy. Finish one first.'); return; }
+      const start = ch.won_on ? key(addDays(parse(ch.won_on), -6)) : today;
+      const sort = Math.max(0, ...S.challenges.map((c) => c.sort)) + 1;
+      const row = await q(supabase.from('challenges').insert({ user_id: uid, task_id: ch.task_id, title: ch.title, status: 'active', goal: 21, started_on: start, sort }).select().single());
+      commit((S2) => { S2.challenges = [...S2.challenges, row]; });
+      toast(`Level 2: ${ch.title}, 21 days`); track('challenge_level2', {});
+    },
+    winChallenge: async (id) => {
+      const row = await q(supabase.from('challenges').update({ status: 'won', won_on: today }).eq('id', id).select().single());
+      commit((S) => { S.challenges = S.challenges.map((c) => (c.id === id ? row : c)); });
+      track('challenge_won', {});
+    },
+    removeChallenge: async (id) => {
+      await q(supabase.from('challenges').delete().eq('id', id));
+      commit((S) => { S.challenges = S.challenges.filter((c) => c.id !== id); });
+    },
     savePrefs: (patch) => A.saveProfile({ prefs: { ...(ref.current.profile.prefs || {}), ...patch } }),
     updateFood: async (id, patch) => {
       const row = await q(supabase.from('foods').update(patch).eq('id', id).select().single());
@@ -474,6 +602,88 @@ export function StoreProvider({ session, children }) {
       return token;
     },
     signOut: async () => { await supabase.auth.signOut(); },
+
+    // ---------- strength: exercise sets ----------
+    addSet: async (row) => {
+      const r = await q(supabase.from('workout_sets').insert({ user_id: uid, day: today, ...row }).select().single());   // row may carry its own day
+      commit((S) => { S.sets = [...(S.sets || []), r]; });
+      const prev = (ref.current.sets || []).filter((x) => x.exercise.toLowerCase() === r.exercise.toLowerCase() && x.id !== r.id);
+      const best = Math.max(0, ...prev.map((x) => Number(x.weight) * (1 + Number(x.reps) / 30)));
+      if (prev.length && Number(r.weight) * (1 + Number(r.reps) / 30) > best) toast(`New personal best: ${r.exercise} 🏆`);
+      track('set_logged', {});
+      return r;
+    },
+    deleteSet: async (id) => {
+      await q(supabase.from('workout_sets').delete().eq('id', id));
+      commit((S) => { S.sets = S.sets.filter((x) => x.id !== id); });
+    },
+    // ---------- check-ups ----------
+    addRecord: async (row) => {
+      const r = await q(supabase.from('health_records').insert({ user_id: uid, ...row }).select().single());
+      commit((S) => { S.records = [...(S.records || []), r].sort((a, b) => a.date.localeCompare(b.date)); });
+      track('record_added', { type: row.type });
+      return r;
+    },
+    deleteRecord: async (id) => {
+      await q(supabase.from('health_records').delete().eq('id', id));
+      commit((S) => { S.records = S.records.filter((x) => x.id !== id); });
+    },
+
+    // ---------- couples ----------
+    inviteCode: async () => { const { data, error } = await supabase.rpc('my_invite_code'); if (error) { toast(error.message); throw error; } return data; },
+    pair: async (code) => {
+      const { data, error } = await supabase.rpc('pair_with', { code });
+      if (error) { toast(error.message); throw error; }
+      await refreshCouple(); toast(`You're paired with ${data}`); track('paired');
+    },
+    unpair: async () => { await supabase.rpc('unpair'); await refreshCouple(); toast('Unpaired'); },
+    refreshCouple,
+    setShared: async (taskId, shared) => {
+      commit((S) => { S.tasks = S.tasks.map((t) => (t.id === taskId ? { ...t, shared } : t)); });
+      await q(supabase.from('tasks').update({ shared }).eq('id', taskId));
+      Object.keys(sent.current).filter((k2) => k2.includes(taskId)).forEach((k2) => delete sent.current[k2]);
+      render();
+    },
+    sendCheer: async (kind, text) => {
+      const S = ref.current;
+      if (!S.partner) return;
+      const row = await q(supabase.from('cheers').insert({ from_id: uid, to_id: S.partner.id, kind, text }).select().single());
+      commit((S2) => { S2.cheers = [row, ...(S2.cheers || [])]; });
+      toast(kind === 'nudge' ? `Nudge sent to ${S.partner.name}` : `High-five sent to ${S.partner.name}`);
+      track('cheer_sent', { kind });
+    },
+    seeCheers: async () => {
+      const unseen = (ref.current.cheers || []).filter((c) => c.to_id === uid && !c.seen_at).map((c) => c.id);
+      if (!unseen.length) return;
+      const now = new Date().toISOString();
+      commit((S) => { S.cheers = S.cheers.map((c) => (unseen.includes(c.id) ? { ...c, seen_at: now } : c)); });
+      await supabase.from('cheers').update({ seen_at: now }).in('id', unseen);
+    },
+    /** A habit you build together: you create it, link one of your habits; your partner links one of theirs. */
+    createTeam: async ({ title, weekly_target = 10, task_id, newTask }) => {
+      const S = ref.current;
+      if (!S.partner) return;
+      let tid = task_id;
+      if (!tid) tid = (await A.saveTask({ name: newTask || title, type: 'check', weight: 1, days: [0, 1, 2, 3, 4, 5, 6] })).id;
+      const task = ref.current.tasks.find((t) => t.id === tid);
+      const row = await q(supabase.from('team_habits').insert({ members: [uid, S.partner.id], title, weekly_target, art: habitArt(task || {}) }).select().single());
+      await A.saveTask({ id: tid, team_id: row.id });
+      commit((S2) => { S2.teams = [...(S2.teams || []), row]; });
+      toast(`Together: ${title}`); track('team_created');
+      return row;
+    },
+    joinTeam: async (team, task_id, newTask) => {
+      let tid = task_id;
+      if (!tid) tid = (await A.saveTask({ name: newTask || team.title, type: 'check', weight: 1, days: [0, 1, 2, 3, 4, 5, 6] })).id;
+      await A.saveTask({ id: tid, team_id: team.id });
+      toast(`Joined: ${team.title}`); track('team_joined');
+    },
+    leaveTeam: async (team) => {
+      const mine = ref.current.tasks.filter((t) => t.team_id === team.id);
+      for (const t of mine) await A.saveTask({ id: t.id, team_id: null });
+      await q(supabase.from('team_habits').update({ archived: true }).eq('id', team.id));
+      commit((S) => { S.teams = S.teams.filter((x) => x.id !== team.id); });
+    },
   };
 
   const value = useMemo(() => ({}), []);

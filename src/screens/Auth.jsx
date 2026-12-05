@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { checkPin, clearPin, setPin } from '../lib/pin.js';
+import { DEMO } from '../lib/demo.js';
+import { phoneEmail } from '../lib/phone.js';
 
 const Logo = () => (
   <svg className="logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -12,7 +14,9 @@ const Logo = () => (
 
 export function Login() {
   const [mode, setMode] = useState('pin'); // pin | new | code
-  const [email, setEmail] = useState('');
+  const [useEmail, setUseEmail] = useState(false);
+  const [id, setId] = useState('');
+  const [name, setName] = useState('');
   const [pin, setPinV] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -20,56 +24,81 @@ export function Login() {
   const [err, setErr] = useState('');
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } setBusy(false); };
   const pinOk = /^\d{6}$/.test(pin);
+  const login = useEmail ? id.trim() : phoneEmail(id);
+  const idOk = useEmail ? /@/.test(id) : !!login;
 
   const signIn = (e) => { e.preventDefault(); run(async () => {
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: pin });
-    if (error) throw new Error(error.message.includes('Invalid') ? 'Email or PIN is wrong.' : error.message);
+    const { error } = await supabase.auth.signInWithPassword({ email: login, password: pin });
+    if (error) throw new Error(error.message.includes('Invalid') ? `${useEmail ? 'Email' : 'Phone number'} or PIN is wrong.` : error.message);
   }); };
   const signUp = (e) => { e.preventDefault(); run(async () => {
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password: pin });
-    if (error) throw new Error(error.message.includes('invited') ? 'This email has not been invited yet.' : error.message);
-    if (!data.session) throw new Error('Account created. Turn off "Confirm email" in Supabase to sign in without an email.');
+    const { data, error } = await supabase.auth.signUp({ email: login, password: pin, options: { data: { name: name.trim() } } });
+    if (error) throw new Error(/registered|exists/i.test(error.message) ? 'This number already has an account. Sign in instead.' : error.message.includes('invited') ? 'This email has not been invited yet.' : error.message);
+    if (!data.session) throw new Error('Account created. Turn off "Confirm email" in Supabase to sign in straight away.');
   }); };
+  // demo: sign in, or create the demo account the very first time
+  const demo = () => run(async () => {
+    let { error } = await supabase.auth.signInWithPassword({ email: DEMO.email, password: DEMO.pin });
+    if (error && /invalid/i.test(error.message)) {
+      const r = await supabase.auth.signUp({ email: DEMO.email, password: DEMO.pin });
+      if (r.error) throw new Error(`Demo not available yet: ${r.error.message}`);
+      if (!r.data.session) ({ error } = await supabase.auth.signInWithPassword({ email: DEMO.email, password: DEMO.pin }));
+      else error = null;
+    }
+    if (error) throw error;
+  });
   const sendCode = (e) => { e.preventDefault(); run(async () => {
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: window.location.origin } });
+    const { error } = await supabase.auth.signInWithOtp({ email: id.trim(), options: { shouldCreateUser: false, emailRedirectTo: window.location.origin } });
     if (error) throw error; setSent(true);
   }); };
   const verify = (e) => { e.preventDefault(); run(async () => {
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+    const { error } = await supabase.auth.verifyOtp({ email: id.trim(), token: code.trim(), type: 'email' });
     if (error) throw error;
   }); };
 
-  const emailField = <div className="field"><label htmlFor="em">Email</label>
-    <input id="em" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>;
+  const idField = useEmail
+    ? <div className="field"><label htmlFor="em">Email</label><input id="em" type="email" autoComplete="email" required value={id} onChange={(e) => setId(e.target.value)} /></div>
+    : <div className="field"><label htmlFor="ph">Phone number</label>
+        <div className="ph-in"><span>+91</span><input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" required placeholder="98765 43210" value={id} onChange={(e) => setId(e.target.value)} /></div></div>;
   const pinField = <div className="field"><label htmlFor="pn">{mode === 'new' ? 'Choose a 6-digit PIN' : '6-digit PIN'}</label>
-    <input id="pn" type="password" inputMode="numeric" autoComplete={mode === 'new' ? 'new-password' : 'current-password'} maxLength={6} required
+    <input id="pn" className="pin-in" type="password" inputMode="numeric" autoComplete={mode === 'new' ? 'new-password' : 'current-password'} maxLength={6} required
       value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, ''))} /></div>;
+  const swap = <button type="button" className="link" onClick={() => { setUseEmail((x) => !x); setId(''); setErr(''); }}>{useEmail ? 'Use phone number instead' : 'Use email instead'}</button>;
 
   return (
-    <div className="center"><div className="auth">
+    <div className="center auth-wrap"><div className="auth">
+      <div className="auth-art" aria-hidden="true"><img src="/art/zen-hero.svg" alt="" /></div>
       <Logo />
       <h1>Daily Hundred</h1>
+      <p className="auth-tag">Small habits, done daily. Better together.</p>
       {mode === 'pin' && <form onSubmit={signIn}>
-        {emailField}{pinField}
-        <button className="btn" disabled={busy || !pinOk}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        <button type="button" className="btn ghost" onClick={() => { setMode('new'); setErr(''); }}>First time here? Create your account</button>
-        <button type="button" className="link" onClick={() => { setMode('code'); setErr(''); }}>Forgot PIN? Sign in with an email code</button>
+        {idField}{pinField}
+        <button className="btn" disabled={busy || !pinOk || !idOk}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="button" className="btn ghost" onClick={() => { setMode('new'); setErr(''); }}>New here? Create your account</button>
+        <div className="auth-links">{swap}{useEmail && <button type="button" className="link" onClick={() => { setMode('code'); setErr(''); }}>Forgot PIN?</button>}</div>
       </form>}
       {mode === 'new' && <form onSubmit={signUp}>
-        <p className="hint">Use the email you were invited with.</p>
-        {emailField}{pinField}
-        <button className="btn" disabled={busy || !pinOk}>{busy ? 'Creating…' : 'Create account'}</button>
-        <button type="button" className="link" onClick={() => setMode('pin')}>I already have an account</button>
+        <div className="field"><label htmlFor="nm">Your first name</label><input id="nm" autoComplete="given-name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
+        {idField}{pinField}
+        <button className="btn" disabled={busy || !pinOk || !idOk || !name.trim()}>{busy ? 'Creating…' : 'Create account'}</button>
+        <div className="auth-links"><button type="button" className="link" onClick={() => setMode('pin')}>I already have an account</button>{swap}</div>
       </form>}
       {mode === 'code' && (!sent
-        ? <form onSubmit={sendCode}>{emailField}<button className="btn" disabled={busy}>Email me a code</button>
-            <button type="button" className="link" onClick={() => setMode('pin')}>Back to PIN sign-in</button></form>
+        ? <form onSubmit={sendCode}>{idField}<button className="btn" disabled={busy}>Email me a code</button>
+            <button type="button" className="link" onClick={() => setMode('pin')}>Back to sign-in</button></form>
         : <form onSubmit={verify}>
-            <p className="hint">Enter the code sent to <b>{email}</b>. Then set a new PIN in Settings → Account.</p>
+            <p className="hint">Enter the code sent to <b>{id}</b>. Then set a new PIN in Settings → Account.</p>
             <div className="field"><label htmlFor="cd">Code</label>
               <input id="cd" inputMode="numeric" autoComplete="one-time-code" maxLength={10} required value={code} onChange={(e) => setCode(e.target.value)} /></div>
             <button className="btn" disabled={busy}>Sign in</button></form>)}
       {err && <p className="err">{err}</p>}
+      {mode === 'pin' && (
+        <div className="demo-box">
+          <div className="db-h"><b>Just looking around?</b><span>Open a demo couple's account with 30 days of data.</span></div>
+          <button type="button" className="btn demo-btn" onClick={demo} disabled={busy}>{busy ? 'Opening…' : 'Try the demo'}</button>
+          <span className="db-c">Demo login: <code>{DEMO.email}</code> · PIN <code>{DEMO.pin}</code></span>
+        </div>
+      )}
     </div></div>
   );
 }
@@ -109,6 +138,13 @@ export function SetPin({ uid, onDone }) {
       <p className="hint">A 4-digit PIN unlocks the app on this device.</p>
       <Keypad value={v} onChange={change} />
       {err && <p className="err">{err}</p>}
+      {mode === 'pin' && (
+        <div className="demo-box">
+          <div className="db-h"><b>Just looking around?</b><span>Open a demo account with 30 days of data.</span></div>
+          <button type="button" className="btn demo-btn" onClick={demo} disabled={busy}>{busy ? 'Opening…' : 'Try the demo'}</button>
+          <span className="db-c">Demo login: <code>{DEMO.email}</code> · PIN <code>{DEMO.pin}</code></span>
+        </div>
+      )}
     </div></div>
   );
 }
@@ -132,6 +168,13 @@ export function PinLock({ uid, onUnlock }) {
       <Keypad value={v} onChange={change}
         extra={<button className="txt" onClick={async () => { clearPin(); await supabase.auth.signOut(); }}>Forgot</button>} />
       {err && <p className="err">{err}</p>}
+      {mode === 'pin' && (
+        <div className="demo-box">
+          <div className="db-h"><b>Just looking around?</b><span>Open a demo account with 30 days of data.</span></div>
+          <button type="button" className="btn demo-btn" onClick={demo} disabled={busy}>{busy ? 'Opening…' : 'Try the demo'}</button>
+          <span className="db-c">Demo login: <code>{DEMO.email}</code> · PIN <code>{DEMO.pin}</code></span>
+        </div>
+      )}
     </div></div></div>
   );
 }

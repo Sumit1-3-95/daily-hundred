@@ -5,6 +5,7 @@ import PhotoField from '../components/PhotoField.jsx';
 import { FOOD_ICONS, IconTile } from '../components/Icons.jsx';
 import { Field } from '../components/ui.jsx';
 import { MEALS, mealNow } from '../lib/dates.js';
+import { workoutArt } from '../lib/art.js';
 
 const AREAS = ['Full body', 'Upper body', 'Lower body', 'Core', 'Cardio', 'Mobility', 'Sport', 'Other'];
 export const DEFAULT_VIEW = { size: 'm', kcal: true, protein: true, photo: true };
@@ -78,7 +79,7 @@ export function WorkoutEdit({ id, back }) {
         toast(back ? `Saved. Tap ${row.name} to log it.` : 'Saved'); back ? open(back) : close();
       }}>
         <div className="edit-top">
-          <PhotoField value={img} onChange={setImg} icon="dumbbell" kind="workout" />
+          <PhotoField value={img && !img.startsWith('/ex/') ? img : workoutArt(w0 || {})} onChange={setImg} icon="dumbbell" kind="workout" />
           <div className="edit-fields">
             <Field label="Name" id="weN"><input id="weN" name="name" required defaultValue={w0?.name || ''} placeholder="Cult Boxing" /></Field>
             <Field label="Area" id="weA"><select id="weA" name="area" defaultValue={w0?.area || 'Full body'}>{AREAS.map((a) => <option key={a}>{a}</option>)}</select></Field>

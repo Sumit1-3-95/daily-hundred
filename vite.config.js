@@ -24,8 +24,8 @@ export default defineConfig(({ mode }) => ({
         name: 'Daily Hundred',
         short_name: 'Daily 100',
         description: 'Health, habits and a daily score to chase.',
-        theme_color: '#131926',
-        background_color: '#F1F3F7',
+        theme_color: '#F3EEE4',
+        background_color: '#F3EEE4',
         display: 'standalone',
         start_url: '/',
         icons: [

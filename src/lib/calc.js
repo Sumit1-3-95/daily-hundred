@@ -207,3 +207,21 @@ export function habitStreaks(S, today, days = 400) {
   for (const o of Object.values(out)) o.goal = o.run < 7 ? 7 : 21 * (Math.floor(o.run / 21) + 1);
   return out;
 }
+
+/** A 7-day challenge: days in a row since it started. A missed day (not today) starts it again from day 1. */
+export function challengeProgress(S, ch, today) {
+  const task = S.tasks.find((t) => t.id === ch.task_id && !t.archived);
+  const goal = ch.goal || 7;
+  if (!task || !ch.started_on) return { run: 0, goal, doneToday: false, restarts: 0, task };
+  let run = 0, restarts = 0, doneToday = false;
+  for (let dt = parse(ch.started_on); key(dt) <= today; dt = addDays(dt, 1)) {
+    const k = key(dt);
+    if (!task.days.includes(dt.getDay())) continue;
+    const c = calcDay(S, k, today);
+    if (c.rest && task.auto_key === 'workout') continue;
+    const s = c.scored.find((x) => x.task.id === task.id);
+    if (s && s.credit >= 0.999) { run += 1; if (k === today) doneToday = true; }
+    else if (k !== today) { if (run) restarts += 1; run = 0; }
+  }
+  return { run: Math.min(run, goal), goal, doneToday, restarts, task };
+}

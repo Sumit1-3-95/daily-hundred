@@ -1,0 +1,243 @@
+// Together: habits with your partner. A friendly race, habits you fill as a team, and cheers.
+// Your partner only ever sees the habits you choose to share, as done / not done with a short line.
+import { useEffect, useState } from 'react';
+import { useStore } from '../store.jsx';
+import { Icon } from '../components/Icons.jsx';
+import { habitArt } from '../lib/art.js';
+import { taskName } from '../lib/calc.js';
+import { race, teamWeek } from '../lib/couple.js';
+import { DOW, parse } from '../lib/dates.js';
+
+const QUICK = [['clap', 'Proud of you!'], ['clap', 'You’re on fire this week'], ['nudge', 'Let’s finish strong today'], ['nudge', 'Reading tonight?'], ['nudge', 'Water break! 💧']];
+const ICON = { clap: '👏', nudge: '🔔', heart: '❤️' };
+const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${Math.max(1, m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+
+/** An ink enso: the day's progress drawn as a brush circle. */
+export function Enso({ v = 0, size = 86, label, sub, color = 'var(--r1)', crown }) {
+  const R = 38, C = 2 * Math.PI * R;
+  return (
+    <div className="enso" style={{ width: size }}>
+      <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+        <circle cx="50" cy="50" r={R} className="en-trk" />
+        {v > 0.001 && <circle cx="50" cy="50" r={R} className="en-arc" stroke={color} strokeDasharray={`${Math.min(1, v) * C * 0.96} ${C}`} transform="rotate(-80 50 50)" />}
+      </svg>
+      <span className="en-c"><b>{label}</b>{sub && <small>{sub}</small>}</span>
+      {crown && <span className="en-crown" title="Finished first today">👑</span>}
+    </div>
+  );
+}
+
+function Invite() {
+  const { A, S } = useStore();
+  const [code, setCode] = useState(null);
+  const [theirs, setTheirs] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { A.inviteCode().then(setCode).catch(() => {}); }, []);
+  const share = () => {
+    const text = `Let's build habits together on Daily 100. Open ${window.location.origin}, sign up with your phone, then enter my code: ${code}`;
+    if (navigator.share) navigator.share({ text }).catch(() => {}); else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
+  return (
+    <>
+      <section className="card tg-intro">
+        <img src="/art/zen-hero.svg" alt="" className="tg-intro-art" />
+        <h2>Better together</h2>
+        <p>Habits stick when someone is in it with you. Pair with your partner to race each other, fill shared goals, and send a high-five on the hard days.</p>
+      </section>
+      <section className="card">
+        <h3>Your invite code</h3>
+        <div className="code-big">{code || '······'}</div>
+        <button className="btn" onClick={share} disabled={!code}>Share with {S.profile.name ? 'your partner' : 'partner'}</button>
+      </section>
+      <section className="card">
+        <h3>Got a code?</h3>
+        <form className="code-in" onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await A.pair(theirs); } catch { /* toast shown */ } setBusy(false); }}>
+          <input value={theirs} onChange={(e) => setTheirs(e.target.value.toUpperCase())} maxLength={6} placeholder="ABC123" aria-label="Partner's code" autoCapitalize="characters" />
+          <button className="btn" disabled={busy || theirs.trim().length < 6}>Pair</button>
+        </form>
+        <p className="hint">You choose which habits your partner can see. Weight, food, sleep and to-dos are never shared.</p>
+      </section>
+    </>
+  );
+}
+
+function Race() {
+  const { S, today } = useStore();
+  const r = race(S, today), P = S.partner;
+  const lead = r.week.me === r.week.them ? 'Neck and neck this week' : r.week.me > r.week.them ? `You lead by ${r.week.me - r.week.them}` : `${P.name} leads by ${r.week.them - r.week.me}`;
+  const max = Math.max(1, ...r.me.map((x) => x || 0), ...r.them.map((x) => x || 0));
+  return (
+    <section className="card race">
+      <div className="race-top">
+        <Enso v={r.mineToday.score} label={`${r.mineToday.done}/${r.mineToday.total}`} sub="You" crown={r.first === 'me'} />
+        <div className="race-vs"><span>today</span><b>vs</b>{r.first ? <small>{r.first === 'me' ? 'You' : P.name} finished first</small> : <small>first to 100% wins the day</small>}</div>
+        <Enso v={r.theirsToday.score} label={`${r.theirsToday.done}/${r.theirsToday.total}`} sub={P.name} color="var(--r2)" crown={r.first === 'them'} />
+      </div>
+      <div className="race-week">
+        <div className="rw-h"><b>{lead}</b><span>this week: you {r.week.me} · {P.name} {r.week.them}</span></div>
+        <div className="rw-bars">{r.ks.map((k, i) => (
+          <div key={k} className={`rw-d${k === today ? ' today' : ''}`}>
+            <span className="rw-pair"><i className="me" style={{ height: `${((r.me[i] || 0) / max) * 100}%` }} /><i className="them" style={{ height: `${((r.them[i] || 0) / max) * 100}%` }} /></span>
+            <small>{DOW[parse(k).getDay()][0]}</small>
+          </div>
+        ))}</div>
+        <div className="rw-key"><span><i className="me" />You</span><span><i className="them" />{P.name}</span>{r.bothRun > 0 && <span className="both">🔥 {r.bothRun} perfect day{r.bothRun > 1 ? 's' : ''} together</span>}</div>
+      </div>
+    </section>
+  );
+}
+
+function Cheers() {
+  const { S, A } = useStore();
+  const [open, setOpen] = useState(false);
+  const P = S.partner;
+  const inbox = (S.cheers || []).filter((c) => c.to_id !== P.id).slice(0, 3);
+  useEffect(() => { const t = setTimeout(() => A.seeCheers(), 2500); return () => clearTimeout(t); }, []);
+  return (
+    <section className="card cheers">
+      <div className="row-h"><h3>Cheers</h3><span className="sub">a little push goes a long way</span></div>
+      {inbox.length ? inbox.map((c) => (
+        <div key={c.id} className={`cheer-note${c.seen_at ? '' : ' new'}`}>
+          <span className="cn-i">{ICON[c.kind] || '👏'}</span>
+          <span className="cn-b"><b>{P.name}</b><span>{c.text || (c.kind === 'nudge' ? 'nudged you' : 'sent a high-five')}</span></span>
+          <small>{ago(c.created_at)}</small>
+        </div>
+      )) : <p className="hint">Nothing from {P.name} yet. Go first.</p>}
+      <div className="cheer-btns">
+        <button className="cb clap" onClick={() => A.sendCheer('clap', null)}><span>👏</span>High-five</button>
+        <button className="cb nudge" onClick={() => A.sendCheer('nudge', null)}><span>🔔</span>Nudge</button>
+        <button className="cb more" onClick={() => setOpen((o) => !o)} aria-expanded={open}><span>💬</span>Message</button>
+      </div>
+      {open && <div className="cheer-quick">{QUICK.map(([k, t]) => <button key={t} className="chip" onClick={() => { A.sendCheer(k, t); setOpen(false); }}>{t}</button>)}</div>}
+    </section>
+  );
+}
+
+function TeamCard({ team }) {
+  const { S, today, open } = useStore();
+  const w = teamWeek(S, team, today), P = S.partner;
+  const p = Math.min(1, w.pot / w.target);
+  return (
+    <div className="team">
+      <div className="team-art" style={{ backgroundImage: `url(${team.art || '/art/plant.svg'})` }}>
+        <span className="team-pot"><b>{w.pot}</b>/{w.target}</span>
+      </div>
+      <div className="team-b">
+        <div className="team-t">{team.title}</div>
+        <div className="team-bar"><i style={{ width: `${p * 100}%` }} /></div>
+        <div className="team-days">{w.days.map((d) => (
+          <span key={d.k} className={`td${d.me && d.them ? ' both' : ''}${d.future ? ' fut' : ''}`}>
+            <i className={d.me ? 'me on' : 'me'} /><i className={d.them ? 'them on' : 'them'} /><small>{DOW[parse(d.k).getDay()][0]}</small>
+          </span>
+        ))}</div>
+        <div className="team-s">{p >= 1 ? '🎉 Weekly goal reached together!' : `${w.target - w.pot} to go this week`}{w.both > 0 ? ` · ${w.both} day${w.both > 1 ? 's' : ''} you both did it` : ''}</div>
+        {!w.mine && <button className="btn sm" onClick={() => open('teamJoin', { id: team.id })}>Join with one of my habits</button>}
+        {w.mine && !w.partnerLinked && <span className="hint">Waiting for {P.name} to link a habit</span>}
+      </div>
+    </div>
+  );
+}
+
+function PartnerToday() {
+  const { S, today } = useStore();
+  const rows = (S.pDays?.[today] || []).slice().sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999));
+  const P = S.partner;
+  return (
+    <section className="card ptoday">
+      <div className="row-h"><h3>{P.name}'s day</h3><span className="sub">what {P.name} shares</span></div>
+      {rows.length ? <div className="pt-row">{rows.map((r) => (
+        <div key={r.task_id} className={`pt${r.credit >= 0.999 ? ' done' : ''}`}>
+          <span className="pt-art"><img src={r.art || '/art/plant.svg'} alt="" />{r.credit >= 0.999 && <span className="pt-ok"><Icon name="check" size={12} /></span>}</span>
+          <b>{r.name}</b><small>{r.line || `${Math.round(r.credit * 100)}%`}</small>
+        </div>
+      ))}</div> : <p className="hint">{P.name} hasn't shared anything today yet.</p>}
+    </section>
+  );
+}
+
+export default function Together() {
+  const { S, open, A } = useStore();
+  useEffect(() => { A.refreshCouple().catch(() => {}); }, []);
+  if (S.couple === false) return <section className="card"><h3>Couples mode is almost ready</h3><p className="hint">Run supabase/migrations/0014_couples.sql in Supabase to switch it on.</p></section>;
+  if (!S.partner) return <Invite />;
+  return (
+    <>
+      <Race />
+      <Cheers />
+      <section className="card teams">
+        <div className="row-h"><h3>Together habits</h3><button className="link" onClick={() => open('teamNew')}>+ New</button></div>
+        <p className="tg-rule">One weekly goal you fill as a team. If one of you has an off day, the other carries it.</p>
+        {(S.teams || []).length ? S.teams.map((t) => <TeamCard key={t.id} team={t} />)
+          : <button className="team-empty" onClick={() => open('teamNew')}><img src="/art/read.svg" alt="" /><span><b>Start your first together habit</b><small>e.g. Read together, 10 days a week between you</small></span></button>}
+      </section>
+      <PartnerToday />
+      <button className="link tg-share" onClick={() => open('sharing')}><Icon name="target" size={14} /> What {S.partner.name} can see</button>
+    </>
+  );
+}
+
+/** New together habit: name it, set the weekly team goal, link one of your habits. */
+export function TeamNew() {
+  const { S, today, calc, A, close } = useStore();
+  const [title, setTitle] = useState('Read together');
+  const [target, setTarget] = useState(10);
+  const [tid, setTid] = useState('');
+  const habits = calc(today).scored.map((x) => x.task).filter((t) => !t.team_id);
+  return (
+    <>
+      <h2>New together habit</h2>
+      <div className="field"><label htmlFor="tn">Name</label><input id="tn" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+      <div className="field"><span className="lb">Weekly team goal (days, both of you added up)</span>
+        <div className="chips">{[7, 10, 12, 14].map((n) => <button key={n} type="button" className={`chip${target === n ? ' on' : ''}`} onClick={() => setTarget(n)}>{n}{n === 14 ? ' · every day, both' : ''}</button>)}</div></div>
+      <div className="field"><span className="lb">Which of your habits counts?</span>
+        <div className="pick-grid">{habits.map((t) => (
+          <button key={t.id} className={`pick${tid === t.id ? ' on' : ''}`} onClick={() => setTid(t.id)}><img src={habitArt(t)} alt="" /><span>{taskName(t, S.targets)}</span></button>
+        ))}
+          <button className={`pick${tid === '' ? ' on' : ''}`} onClick={() => setTid('')}><img src="/art/plant.svg" alt="" /><span>New habit: {title}</span></button>
+        </div></div>
+      <button className="btn" disabled={!title.trim()} onClick={async () => { await A.createTeam({ title: title.trim(), weekly_target: target, task_id: tid || null }); close(); }}>Start together</button>
+      <p className="hint">{S.partner?.name} links one of their habits from their Together tab.</p>
+    </>
+  );
+}
+
+export function TeamJoin({ id }) {
+  const { S, today, calc, A, close } = useStore();
+  const team = (S.teams || []).find((t) => t.id === id);
+  const [tid, setTid] = useState('');
+  if (!team) return <h2>Not found</h2>;
+  const habits = calc(today).scored.map((x) => x.task).filter((t) => !t.team_id);
+  return (
+    <>
+      <h2>Join “{team.title}”</h2>
+      <p className="hint">Pick the habit of yours that counts towards it.</p>
+      <div className="pick-grid">{habits.map((t) => (
+        <button key={t.id} className={`pick${tid === t.id ? ' on' : ''}`} onClick={() => setTid(t.id)}><img src={habitArt(t)} alt="" /><span>{taskName(t, S.targets)}</span></button>
+      ))}
+        <button className={`pick${tid === '' ? ' on' : ''}`} onClick={() => setTid('')}><img src="/art/plant.svg" alt="" /><span>New habit: {team.title}</span></button>
+      </div>
+      <button className="btn" onClick={async () => { await A.joinTeam(team, tid || null); close(); }}>Join</button>
+    </>
+  );
+}
+
+/** Choose what your partner sees, habit by habit. */
+export function SharingSheet() {
+  const { S, A, today, calc, close } = useStore();
+  const P = S.partner;
+  const habits = calc(today).scored.map((x) => x.task);
+  return (
+    <>
+      <h2>What {P?.name || 'your partner'} can see</h2>
+      <p className="hint">Shared habits show as done or not, with a short progress line. Nothing else leaves your phone: no weight, food, sleep, workouts or to-dos.</p>
+      <div className="share-list">{habits.map((t) => (
+        <label key={t.id} className="share-row">
+          <img src={habitArt(t)} alt="" />
+          <span>{taskName(t, S.targets)}{t.team_id && <small>together habit</small>}</span>
+          <input type="checkbox" checked={t.shared !== false} onChange={(e) => A.setShared(t.id, e.target.checked)} aria-label={`Share ${taskName(t, S.targets)}`} />
+        </label>
+      ))}</div>
+      {P && <button className="btn ghost danger-t" onClick={async () => { await A.unpair(); close(); }}>Unpair from {P.name}</button>}
+    </>
+  );
+}

@@ -80,16 +80,22 @@ export function LogWorkout({ k: k0 }) {
   const { S, today, A, open, close, toast } = useStore();
   const k = k0 || today;
   const picks = frequentWorkouts(S, today);
-  const types = S.wtypes.filter((x) => !x.archived).sort((a, b) => a.name.localeCompare(b.name));
+  const favs = S.profile.prefs?.fav_workouts || [];
+  const types = S.wtypes.filter((x) => !x.archived).sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || a.name.localeCompare(b.name));
   const [sel, setSel] = useState(null);       // { type, minutes, kcal }
   const [kcalEdited, setKE] = useState(false);
   const usual = (w) => picks.find((p) => p.type_id === w.id || p.name === w.name);
   const pick = (w) => { const u = usual(w); setKE(!!u); setSel({ type: w, minutes: u?.minutes || 45, kcal: u?.kcal ?? Math.round(45 * (w.kcal_per_min || 6)) }); };
   const setMin = (m) => setSel((x) => ({ ...x, minutes: m, kcal: kcalEdited ? x.kcal : Math.round((Number(m) || 0) * (x.type.kcal_per_min || 6)) }));
+  const [sets, setSets] = useState([]);          // best sets to log with this workout
+  const [ex, setEx] = useState({ exercise: '', weight: 20, reps: 10, sets: 3 });
+  const known = [...new Set([...(S.sets || []).map((x) => x.exercise), 'Bench press', 'Squat', 'Deadlift', 'Lat pulldown', 'Shoulder press', 'Leg press', 'Seated cable row', 'Biceps curl'])];
   const save = async (src) => {
     const w = sel.type;
-    await A.logWorkout(k, { type_id: w.id, name: w.name, area: w.area || 'Other', minutes: Number(sel.minutes) || 0, kcal: Number(sel.kcal) || 0, source: src });
-    toast(`Logged ${w.name} · ${sel.minutes} min`); close();
+    const row = await A.logWorkout(k, { type_id: w.id, name: w.name, area: w.area || 'Other', minutes: Number(sel.minutes) || 0, kcal: Number(sel.kcal) || 0, source: src });
+    const all = ex.exercise.trim() ? [...sets, ex] : sets;
+    if (S.sets != null) for (const x of all) await A.addSet({ day: k, workout_id: row?.id ?? null, exercise: x.exercise.trim(), weight: Number(x.weight) || 0, reps: Number(x.reps) || 0, sets: Number(x.sets) || 1 });
+    toast(`Logged ${w.name} · ${sel.minutes} min${all.length ? ` · ${all.length} best set${all.length > 1 ? 's' : ''}` : ''}`); close();
   };
   if (sel) {
     const w = sel.type;
@@ -109,6 +115,19 @@ export function LogWorkout({ k: k0 }) {
           <input id="lwK" type="number" inputMode="numeric" min="0" value={sel.kcal} onChange={(e) => { setKE(true); setSel((x) => ({ ...x, kcal: e.target.value })); }} />
         </Field>
         <p className="hint">{kcalEdited ? 'Using your number.' : `Estimated at ${w.kcal_per_min || 6} kcal a minute. Type the real number if you have it.`}</p>
+        {S.sets != null && <div className="lw-sets">
+          <div className="row-h"><h3>Best sets <span className="sub">optional</span></h3></div>
+          {sets.map((x, i) => <div key={i} className="ts"><b>{x.exercise}</b><span>{x.weight} kg × {x.reps} · {x.sets} sets</span><button className="del" onClick={() => setSets((a) => a.filter((_, j) => j !== i))} aria-label="Remove">×</button></div>)}
+          <input list="lw-ex" value={ex.exercise} onChange={(e) => setEx((x) => ({ ...x, exercise: e.target.value }))} placeholder="Exercise, e.g. Bench press" aria-label="Exercise" />
+          <datalist id="lw-ex">{known.map((n) => <option key={n} value={n} />)}</datalist>
+          <div className="lw-set-row">
+            {[['weight', 'kg', 2.5], ['reps', 'reps', 1], ['sets', 'sets', 1]].map(([f, u, st]) => (
+              <div key={f} className="mini-step"><button type="button" onClick={() => setEx((x) => ({ ...x, [f]: Math.max(0, Number(x[f]) - st) }))} aria-label={`Less ${f}`}>−</button>
+                <span><b>{ex[f]}</b><small>{u}</small></span><button type="button" onClick={() => setEx((x) => ({ ...x, [f]: Number(x[f]) + st }))} aria-label={`More ${f}`}>+</button></div>
+            ))}
+          </div>
+          <button type="button" className="btn ghost sm" disabled={!ex.exercise.trim()} onClick={() => { setSets((a) => [...a, ex]); setEx({ exercise: '', weight: ex.weight, reps: ex.reps, sets: ex.sets }); }}>+ Add another exercise</button>
+        </div>}
         <button className="btn" onClick={() => save(/cult/i.test(w.name) ? 'cult' : 'manual')}>Log {w.name}</button>
       </>
     );
@@ -120,13 +139,13 @@ export function LogWorkout({ k: k0 }) {
         <div className="row-h"><h3>One tap · your usual</h3></div>
         <TileGrid>{picks.map((p) => {
           const w = S.wtypes.find((x) => x.id === p.type_id) || { name: p.name, area: p.area };
-          return <Tile key={p.name} img={workoutArt(w)} light className={w.image_url && !w.image_url.startsWith('/ex/') ? '' : 'ex-tile'} tone="teal" num={`${fmt(p.minutes)}m`} label={p.name} sub={`${fmt(p.kcal)} kcal`}
+          return <Tile key={p.name} img={workoutArt(w)} light tone="teal" num={`${fmt(p.minutes)}m`} label={p.name} sub={`${fmt(p.kcal)} kcal`}
             onClick={async () => { await A.logWorkout(k, { type_id: p.type_id, name: p.name, area: p.area, minutes: p.minutes, kcal: p.kcal, source: 'manual' }); toast(`Logged ${p.name}`); close(); }} />;
         })}</TileGrid>
       </>}
       <div className="row-h"><h3>All workouts</h3><span className="sub">tap to set time</span></div>
       <TileGrid>
-        {types.map((w) => <Tile key={w.id} img={workoutArt(w)} light className={w.image_url && !w.image_url.startsWith('/ex/') ? '' : 'ex-tile'} tone="teal" label={w.name} sub={w.area} onClick={() => pick(w)} />)}
+        {types.map((w) => <Tile key={w.id} img={workoutArt(w)} light className={favs.includes(w.id) ? 'fav' : ''} tone="teal" label={w.name} sub={favs.includes(w.id) ? '★ favourite' : w.area} onClick={() => pick(w)} />)}
         <button className="tile2 add" onClick={() => open('newWorkout', { back: 'logWorkout' })}><span>+</span>New</button>
       </TileGrid>
     </>
