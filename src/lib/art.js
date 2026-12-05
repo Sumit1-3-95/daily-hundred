@@ -21,7 +21,7 @@ export function habitArt(task) {
 
 /** Stick-figure pictures (scripts/make-exercise-art.py) for workouts and plan activities. */
 export const EX = (n) => `/ex/${n}.svg`;
-const WORKOUT_ART = [[/badminton|tennis|squash|pickle/i, 'wk-badminton'], [/cricket/i, 'wk-cricket'], [/swim/i, 'wk-swim'], [/cycl|bike|spin/i, 'wk-cycle'],
+const WORKOUT_ART = [[/football|soccer/i, 'wk-run'], [/badminton|tennis|squash|pickle/i, 'wk-badminton'], [/cricket/i, 'wk-cricket'], [/swim/i, 'wk-swim'], [/cycl|bike|spin/i, 'wk-cycle'],
   [/walk|hike|steps|incline/i, 'steps'], [/run|jog|treadmill/i, 'wk-run'], [/yoga|stretch|mobil|pilates/i, 'wk-yoga'],
   [/core|abs|plank/i, 'wk-core'], [/hrx|hiit|dance|zumba|burn|class|boxing/i, 'wk-class'],
   [/circuit|functional|cross|kettle/i, 'workout'], [/strength|gym|weight|leg|upper|lower|chest|press|arm|squat/i, 'wk-strength']];

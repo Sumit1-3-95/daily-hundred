@@ -13,6 +13,7 @@ import { weightTrend } from './sheets/WeightPage.jsx';
 import { Sheet, Toast } from './components/ui.jsx';
 import { isDemo } from './lib/demo.js';
 import { NEXT, getTheme, setTheme } from './lib/theme.js';
+import Onboarding, { needsOnboarding } from './screens/Onboarding.jsx';
 
 const TABS = [
   ['home', 'Today', <><path d="M4 18c3-6 6-9 8-9s5 3 8 9" /><circle cx="15.5" cy="7" r="2.2" /></>],
@@ -28,8 +29,9 @@ function WeightChip() {
   const tr = weightTrend(S, 7);
   return (
     <button className={`wchip ${tr?.status || 'flat'}`} onClick={() => open('weightPage')} aria-label="Weight details">
-      <b>{tr ? tr.now.toFixed(1) : '—'}<small> kg</small></b>
-      {tr?.delta != null && <span>{tr.delta > 0 ? '▲' : '▼'} {Math.abs(tr.delta).toFixed(1)}</span>}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5" /><path d="M8.5 9.5a5 5 0 0 1 7 0M12 12.2l1.6-2.4" /></svg>
+      <b>{tr ? tr.now.toFixed(1) : '—'}<small>kg</small></b>
+      {tr?.delta != null && Math.abs(tr.delta) >= 0.05 && <span>{tr.delta > 0 ? '▲' : '▼'}{Math.abs(tr.delta).toFixed(1)}</span>}
     </button>
   );
 }
@@ -48,7 +50,7 @@ function ThemeButton() {
 }
 
 function Shell() {
-  const { S, status, sheet, open, track } = useStore();
+  const { S, A, status, sheet, open, track } = useStore();
   const [tab, setTab] = useState(() => { try { const v = localStorage.getItem('dh.tab'); return ['home', 'together', 'workout', 'health'].includes(v) ? v : 'home'; } catch { return 'home'; } });
   const go = (t) => { setTab(t); try { localStorage.setItem('dh.tab', t); } catch { /* ignore */ } window.scrollTo(0, 0); };
 
@@ -67,6 +69,17 @@ function Shell() {
     return () => { document.removeEventListener('focusin', onIn); document.removeEventListener('focusout', onOut); clearTimeout(tm); };
   }, []);
 
+  // invited by link: pair as soon as the account is ready
+  useEffect(() => {
+    if (status !== 'ready' || !S?.couple) return;
+    let code = null;
+    try { code = localStorage.getItem('dh.invite'); } catch { /* ignore */ }
+    if (!code) return;
+    try { localStorage.removeItem('dh.invite'); } catch { /* ignore */ }
+    if (!S.partner) A.pair(code).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, S?.couple]);
+
   // a tapped push notification opens /?nudge=<kind>
   useEffect(() => {
     if (status !== 'ready') return;
@@ -80,8 +93,10 @@ function Shell() {
   if (status !== 'ready') return <div className="center"><div className="auth"><h1>Something went wrong</h1><p className="err">{status}</p>
     <button className="btn" onClick={() => window.location.reload()}>Try again</button></div></div>;
 
+  if (needsOnboarding(S) || sheet?.name === 'onboarding') return <><div className="bgart" aria-hidden="true" /><Onboarding /><Toast /></>;
+
   const hello = S.profile.name ? `Hi ${S.profile.name.split(' ')[0].replace(/^./, (c) => c.toUpperCase())}` : 'Hi';
-  const title = { home: hello, together: S.partner ? `You & ${S.partner.name}` : 'Together', workout: 'Workout', health: 'Health', todo: 'To-do', lists: 'Lists' }[tab];
+  const title = { home: hello, together: S.partner ? `${(S.profile.name || 'You').split(' ')[0].replace(/^./, (c) => c.toUpperCase())} & ${S.partner.name}` : 'Together', workout: 'Workout', health: 'Health', todo: 'To-do', lists: 'Lists' }[tab];
   const Body = { home: Home, together: Together, workout: WorkoutTab, health: Health, todo: Todos, lists: Lists }[tab];
   const unseen = (S.cheers || []).filter((c) => S.partner && c.from_id === S.partner.id && !c.seen_at).length;
   const SheetBody = sheet && SHEETS[sheet.name];
@@ -90,12 +105,12 @@ function Shell() {
       <div className="bgart" aria-hidden="true" />
       <div className="app">
         <header className="top">
-          <div><div className="date">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</div><h1>{title}</h1></div>
+          <h1>{title}</h1>
           <div className="top-r">
             {isDemo({ user: { email: S.email } }) && <span className="demo-chip">Demo</span>}
             {tab === 'home' && <WeightChip />}
             <ThemeButton />
-            <button className="avatar" onClick={() => open('settings')} aria-label="Settings">{(S.profile.name || 'S')[0].toUpperCase()}</button>
+            <button className="avatar" onClick={() => open('settings')} aria-label="Settings">{S.profile.avatar_url ? <img src={S.profile.avatar_url} alt="" /> : (S.profile.name || 'S')[0].toUpperCase()}</button>
           </div>
         </header>
         <main><Body goTab={go} /></main>
@@ -105,8 +120,6 @@ function Shell() {
           <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
             <svg viewBox="0 0 24 24">{icon}</svg>{l}{id === 'together' && unseen > 0 && <span className="tab-dot">{unseen}</span>}</button>
         ))}
-        <button className="tab add" onClick={() => open('quick')} aria-label="Add">
-          <span className="tab-plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span></button>
       </div></nav>
       {SheetBody && <Sheet><SheetBody {...sheet.props} /></Sheet>}
       <Toast />

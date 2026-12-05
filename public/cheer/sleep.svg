@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C86D9"/><stop offset="1" stop-color="#2B2F6B"/></linearGradient>
+<radialGradient id="h" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+<rect width="120" height="120" rx="34" fill="url(#g)"/><rect width="120" height="120" rx="34" fill="url(#h)"/>
+<circle cx="60" cy="64" r="38" fill="#fff" opacity=".18"/><path d="M22 20L23.8 24.2L28 26L23.8 27.8L22 32L20.2 27.8L16 26L20.2 24.2Z" fill="#FFFFFF" opacity=".9"/><path d="M98 25.5L99.35 28.65L102.5 30L99.35 31.35L98 34.5L96.65 31.35L93.5 30L96.65 28.65Z" fill="#FFFFFF" opacity=".9"/><path d="M94 91L95.5 94.5L99 96L95.5 97.5L94 101L92.5 97.5L89 96L92.5 94.5Z" fill="#FFFFFF" opacity=".9"/><path d="M70 22a34 34 0 1 0 28 52A28 28 0 0 1 70 22Z" fill="#FFE27A"/><text x="72" y="44" font-family="Arial" font-weight="800" font-size="16" fill="#fff">z</text><text x="84" y="32" font-family="Arial" font-weight="800" font-size="12" fill="#fff">z</text></svg>

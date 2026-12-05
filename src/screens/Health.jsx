@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store.jsx';
-import { ComboChart, WeightChart } from '../components/Charts.jsx';
+import { ComboChart, WeightSimple } from '../components/Charts.jsx';
+import { suppOf } from '../lib/supplements.js';
 import { fmt } from '../components/ui.jsx';
 import { lastN, parse, short } from '../lib/dates.js';
 import { BloodPanel, CheckupCalendar, RecordsCard } from './Checkups.jsx';
@@ -52,15 +53,18 @@ function Overview() {
   const wchg = ws.length > 1 ? ws[ws.length - 1] - ws[0] : null;
   const perWeek = ws.length > 4 ? (wchg / n) * 7 : null;
   const sup = S.tasks.find((x) => !x.archived && /supplement|vitamin/i.test(x.name || ''));
-  const supDays = sup ? cs.map((c) => c.d.tlogs[sup.id]?.done ? 1 : 0) : [];
-  let supRun = 0; if (sup) { for (let i = supDays.length - 1; i >= 0; i--) { if (supDays[i]) supRun++; else if (i < supDays.length - 1) break; } }
+  const favs = S.profile.prefs?.supps || [];
+  const supDays = favs.length ? cs.map((c) => (favs.every((f) => (c.log?.supps || []).includes(f)) ? 1 : (c.log?.supps || []).length ? 0.5 : 0))
+    : sup ? cs.map((c) => (c.d.tlogs[sup.id]?.done ? 1 : 0)) : [];
+  const has = favs.length || sup;
+  let supRun = 0; if (supDays.length) { for (let i = supDays.length - 1; i >= 0; i--) { if (supDays[i] === 1) supRun++; else if (i < supDays.length - 1) break; } }
   return (
     <>
       <div className="in-range ov-range" role="group" aria-label="Days">{[7, 30, 90].map((d) => <button key={d} aria-pressed={n === d} onClick={() => setN(d)}>{d} days</button>)}</div>
 
       <Metric title="Weight" emoji="⚖️" big={ws.length ? f1(ws[ws.length - 1]) : '—'} unit=" kg" onOpen={() => open('weightPage')}
         chips={[['Change', wchg != null ? `${wchg > 0 ? '+' : '−'}${f1(Math.abs(wchg))} kg` : '—'], ['Per week', perWeek != null ? `${perWeek > 0 ? '+' : '−'}${f1(Math.abs(perWeek))}` : '—'], ['Goal', `${t.goalWeight} kg`]]}>
-        <WeightChart pts={ks.map((k, i) => ({ k, label: lab(k), title: dayTitle(k), v: cs[i].weight }))} goal={t.goalWeight} />
+        <WeightSimple pts={ks.map((k, i) => ({ k, label: lab(k), title: dayTitle(k), v: cs[i].weight }))} goal={t.goalWeight} />
       </Metric>
 
       <Metric title="Sleep" emoji="🌙" big={f1(mean(k7.map((c) => c.sleep || null)))} unit=" h a night" onOpen={() => open('insights', { m: 'sleep' })}
@@ -69,9 +73,9 @@ function Overview() {
           target={t.sleep} barColor="var(--r1)" lineColor="var(--r2)" barUnit=" h" barName="sleep" lineName="score" aria="Sleep" />
       </Metric>
 
-      <Metric title="Supplements" emoji="💊" big={sup ? supRun : '—'} unit={sup ? ` day${supRun === 1 ? '' : 's'} in a row` : ''}
-        sub={sup ? `Taken on ${supDays.reduce((a, x) => a + x, 0)} of the last ${n} days.` : 'Add a "Supplements" habit to track it here.'} onOpen={() => (sup ? open('insights', { m: 'habits' }) : open('task'))}>
-        {sup && <div className="sup-dots">{supDays.map((d, i) => <i key={ks[i]} className={d ? 'on' : ''} title={dayTitle(ks[i])} />)}</div>}
+      <Metric title="Supplements" emoji="💊" big={has ? supRun : '—'} unit={has ? ` day${supRun === 1 ? '' : 's'} in a row` : ''}
+        sub={has ? `All taken on ${supDays.filter((x) => x === 1).length} of the last ${n} days.${favs.length ? ` Your ${favs.length}: ${favs.map((f) => suppOf(f)?.name).filter(Boolean).join(', ')}.` : ''}` : 'Pick the supplements you take, and read what each one does.'} onOpen={() => open('supps')}>
+        {has && <div className="sup-dots">{supDays.map((d, i) => <i key={ks[i]} className={d === 1 ? 'on' : d ? 'part' : ''} title={dayTitle(ks[i])} />)}</div>}
       </Metric>
 
       <Metric title="Water" emoji="💧" big={f1(mean(k7.map((c) => (c.water ? c.water / 1000 : null))))} unit=" L a day" onOpen={() => open('insights', { m: 'water' })}

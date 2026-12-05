@@ -12,7 +12,7 @@ function seed() {
   const db = { profiles: [], foods: [], food_logs: [], workout_types: [], workouts: [], day_logs: [], lists: [], list_items: [], tasks: [], task_logs: [],
     body_scans: [], blood_results: [], nudges: [], push_subscriptions: [], api_tokens: [], events: [], plan_days: [] };
   const u = { user_id: UID };
-  db.profiles.push({ id: UID, name: 'Sumit', tz: 'Asia/Kolkata', prefs: { home_metrics: ['water', 'protein', 'eaten', 'burned', 'weight', 'sleep'], focus: { metric: 'water', days: 7, start: key(addDays(new Date(), -3)) } }, targets: { activeKcal: 400, steps: 10000, bmr: 1605, deficit: 500, workoutMin: 45, protein: 100, kcal: 2000, water: 3000, sleep: 8, goalWeight: 71.5, startWeight: 77.1, proteinBase: 40, proteinSince: key(addDays(new Date(), -10)) } });
+  db.profiles.push({ id: UID, name: 'Sumit', tz: 'Asia/Kolkata', prefs: { onboarded: true, supps: ['multi', 'vitd', 'omega3', 'magnesium'], home_metrics: ['water', 'protein', 'eaten', 'burned', 'weight', 'sleep'], focus: { metric: 'water', days: 7, start: key(addDays(new Date(), -3)) } }, targets: { activeKcal: 400, steps: 10000, bmr: 1605, deficit: 500, workoutMin: 45, protein: 100, kcal: 2000, water: 3000, sleep: 8, goalWeight: 71.5, startWeight: 77.1, proteinBase: 40, proteinSince: key(addDays(new Date(), -10)) } });
   const F = [
     ['poha', 'Poha', '1 plate', 250, 5, 'bowl', ['Breakfast'], 'poha'], ['coffee', 'Coffee', '1 cup with milk', 70, 3, 'chai', ['Breakfast', 'Snack'], 'coffee'],
     ['shake', 'Protein shake', '1 scoop whey in water', 130, 25, 'shake', ['Breakfast', 'Snack'], 'shake'], ['chai', 'Masala chai', '1 cup with sugar', 90, 3, 'chai', ['Breakfast', 'Snack'], 'chai'],
@@ -88,7 +88,7 @@ function seed() {
     let wk = 0;
     if (d.getDay() !== 0 && (good || r() < 0.8)) { const w = pick(wt.slice(0, 3)), m = 40 + Math.floor(r() * 20); wk = Math.round(m * w.kcal_per_min);
       db.workouts.push({ id: uuid(), ...u, day: k, type_id: w.id, name: w.name, area: w.area, minutes: m, kcal: wk, source: pick(['apple_watch', 'cult']) }); }
-    db.day_logs.push({ ...u, day: k, water_ml: good ? 3200 : 2000 + Math.floor(r() * 12) * 100, sleep_hours: good ? 8.1 : +(6.2 + r() * 2).toFixed(1),
+    db.day_logs.push({ ...u, day: k, supps: good ? ['multi', 'vitd', 'omega3', 'magnesium'] : r() > 0.4 ? ['multi', 'vitd'] : [], water_ml: good ? 3200 : 2000 + Math.floor(r() * 12) * 100, sleep_hours: good ? 8.1 : +(6.2 + r() * 2).toFixed(1),
       weight: +(78.2 - (40 - i) * 0.03 + (r() - 0.5) * 0.35).toFixed(1), active_kcal: wk + 150 + Math.floor(r() * 150), steps: 6000 + Math.floor(r() * 5000),
       closed: good || r() < 0.85, rest: d.getDay() === 0, bed_time: null, wake_time: null });
     const ri = db.list_items.filter((x) => x.list_id === routine.id).map((x) => x.id);
@@ -134,7 +134,7 @@ function seed() {
     const done = rows.filter((x) => x.credit >= 1).length;
     db.daily_scores.push({ user_id: MID, day: k2, score: rows.reduce((a, x) => a + x.credit, 0) / rows.length, done, total: rows.length, finished_at: done === rows.length ? `${k2}T15:10:00Z` : null });
   }
-  db.cheers.push({ id: uuid(), from_id: MID, to_id: UID, kind: 'clap', text: 'Proud of you for the water streak!', created_at: new Date(Date.now() - 3 * 36e5).toISOString(), seen_at: null },
+  db.cheers.push({ id: uuid(), from_id: MID, to_id: UID, kind: 'highfive', text: 'Proud of you for the water streak!', created_at: new Date(Date.now() - 3 * 36e5).toISOString(), seen_at: null },
     { id: uuid(), from_id: MID, to_id: UID, kind: 'nudge', text: 'Reading tonight? I\'m on chapter 6.', created_at: new Date(Date.now() - 40 * 6e4).toISOString(), seen_at: null });
   // a few forgotten days, so Catch up has something to do
   const gone = [3, 4, 9].map((i) => key(addDays(now, -i)));
@@ -143,7 +143,7 @@ function seed() {
   for (let i = 30; i >= 1; i--) { const k3 = key(addDays(now, -i)); if (!gone.includes(k3) && r() < 0.8) db.task_logs.push({ ...u, day: k3, task_id: supT.id, done: true, value: null, items: [] }); }
   const k = key(now);
   db.food_logs.push({ id: uuid(), ...u, day: k, food_id: fid.poha, qty: 1, meal: 'Breakfast', is_default: true }, { id: uuid(), ...u, day: k, food_id: fid.coffee, qty: 2, meal: 'Breakfast', is_default: true }, { id: uuid(), ...u, day: k, food_id: fid.shake, qty: 1, meal: 'Breakfast' });
-  db.day_logs.push({ ...u, day: k, autofilled: ['Breakfast'], water_ml: 1250, sleep_hours: null, weight: null, active_kcal: 220, steps: 3100, closed: false, rest: false });
+  db.day_logs.push({ ...u, day: k, supps: ['multi'], autofilled: ['Breakfast'], water_ml: 1250, sleep_hours: null, weight: null, active_kcal: 220, steps: 3100, closed: false, rest: false });
   return db;
 }
 

@@ -12,8 +12,11 @@ const Logo = () => (
   </svg>
 );
 
+const pendingInvite = () => { try { return localStorage.getItem('dh.invite'); } catch { return null; } };
+
 export function Login() {
-  const [mode, setMode] = useState('pin'); // pin | new | code
+  const invited = pendingInvite();
+  const [mode, setMode] = useState(invited ? 'new' : 'pin'); // pin | new | code
   const [useEmail, setUseEmail] = useState(false);
   const [id, setId] = useState('');
   const [name, setName] = useState('');
@@ -24,8 +27,10 @@ export function Login() {
   const [err, setErr] = useState('');
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } setBusy(false); };
   const pinOk = /^\d{6}$/.test(pin);
+  const [touched, setTouched] = useState(false);
   const login = useEmail ? id.trim() : phoneEmail(id);
-  const idOk = useEmail ? /@/.test(id) : !!login;
+  const idOk = useEmail ? /@/.test(id) : /^\d{10}$/.test(id);
+  const phErr = !useEmail && touched && id.length > 0 && !idOk ? 'Enter a 10-digit mobile number' : '';
 
   const signIn = (e) => { e.preventDefault(); run(async () => {
     const { error } = await supabase.auth.signInWithPassword({ email: login, password: pin });
@@ -59,11 +64,14 @@ export function Login() {
   const idField = useEmail
     ? <div className="field"><label htmlFor="em">Email</label><input id="em" type="email" autoComplete="email" required value={id} onChange={(e) => setId(e.target.value)} /></div>
     : <div className="field"><label htmlFor="ph">Phone number</label>
-        <div className="ph-in"><span>+91</span><input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" required placeholder="98765 43210" value={id} onChange={(e) => setId(e.target.value)} /></div></div>;
+        <div className="ph-in"><span>+91</span><input id="ph" type="tel" inputMode="numeric" autoComplete="tel-national" required placeholder="10-digit mobile number" maxLength={10}
+          value={id} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(0, 10); setId(v); if (v.length === 10) setTouched(true); }}
+          onBlur={() => setTouched(true)} aria-invalid={!!phErr} aria-describedby="ph-err" /></div>
+        {phErr && <span id="ph-err" className="f-err">{phErr}</span>}</div>;
   const pinField = <div className="field"><label htmlFor="pn">{mode === 'new' ? 'Choose a 6-digit PIN' : '6-digit PIN'}</label>
     <input id="pn" className="pin-in" type="password" inputMode="numeric" autoComplete={mode === 'new' ? 'new-password' : 'current-password'} maxLength={6} required
       value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, ''))} /></div>;
-  const swap = <button type="button" className="link" onClick={() => { setUseEmail((x) => !x); setId(''); setErr(''); }}>{useEmail ? 'Use phone number instead' : 'Use email instead'}</button>;
+  const swap = <button type="button" className="link" onClick={() => { setUseEmail((x) => !x); setId(''); setErr(''); setTouched(false); }}>{useEmail ? 'Use phone number instead' : 'Use email instead'}</button>;
 
   return (
     <div className="center auth-wrap"><div className="auth">
@@ -71,6 +79,7 @@ export function Login() {
       <Logo />
       <h1>Daily Hundred</h1>
       <p className="auth-tag">Small habits, done daily. Better together.</p>
+      {invited && <div className="auth-invite"><b>You've been invited 💌</b><span>Create your account and you'll be paired with the person who sent the link.</span></div>}
       {mode === 'pin' && <form onSubmit={signIn}>
         {idField}{pinField}
         <button className="btn" disabled={busy || !pinOk || !idOk}>{busy ? 'Signing in…' : 'Sign in'}</button>

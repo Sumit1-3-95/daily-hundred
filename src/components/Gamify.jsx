@@ -18,7 +18,7 @@ export function QuoteCard() {
   const [i, setI] = useState(start);
   const [fade, setFade] = useState(false);
   const next = () => { setFade(true); setTimeout(() => { setI((x) => (x + 1) % QUOTES.length); setFade(false); }, 220); };
-  useEffect(() => { const t = setInterval(next, 9000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(next, 45000); return () => clearInterval(t); }, []);
   const [text, who] = QUOTES[i];
   return (
     <button className="quote" onClick={next} aria-label="Next quote">

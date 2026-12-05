@@ -7,9 +7,23 @@ import { habitArt } from '../lib/art.js';
 import { taskName } from '../lib/calc.js';
 import { race, teamWeek } from '../lib/couple.js';
 import { DOW, parse } from '../lib/dates.js';
+import { CHEERS, cheerArt, cheerOf } from '../lib/cheers.js';
+import Avatar, { firstName } from '../components/Avatar.jsx';
 
-const QUICK = [['clap', 'Proud of you!'], ['clap', 'You’re on fire this week'], ['nudge', 'Let’s finish strong today'], ['nudge', 'Reading tonight?'], ['nudge', 'Water break! 💧']];
-const ICON = { clap: '👏', nudge: '🔔', heart: '❤️' };
+/** The picture flies up from the button you tapped: your cheer is on its way. */
+export function flyCheer(el, kind) {
+  if (!el?.getBoundingClientRect) return;
+  const r = el.getBoundingClientRect();
+  for (let i = 0; i < 5; i++) {
+    const img = document.createElement('img');
+    img.src = cheerArt(kind); img.className = 'cheer-fly';
+    img.style.left = `${r.left + r.width / 2 - 22}px`; img.style.top = `${r.top + r.height / 2 - 22}px`;
+    document.body.appendChild(img);
+    const dx = (Math.random() - 0.5) * 160, rot = (Math.random() - 0.5) * 60;
+    img.animate([{ transform: 'translate(0,0) scale(.6)', opacity: 1 }, { transform: `translate(${dx}px,-${220 + i * 40}px) scale(${1.1 + Math.random() * 0.5}) rotate(${rot}deg)`, opacity: 0 }],
+      { duration: 900 + i * 120, delay: i * 70, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => img.remove();
+  }
+}
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${Math.max(1, m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 
 /** An ink enso: the day's progress drawn as a brush circle. */
@@ -61,27 +75,41 @@ function Invite() {
   );
 }
 
+function Player({ url, name, v, label, color, crown, lead }) {
+  return (
+    <div className={`player${lead ? ' lead' : ''}`}>
+      <div className="pl-ring">
+        <Enso v={v} size={96} label="" color={color} crown={crown} />
+        <Avatar url={url} name={name} size={64} color={color} className="pl-av" />
+      </div>
+      <b className="pl-n">{name}</b>
+      <span className="pl-s">{label}</span>
+    </div>
+  );
+}
+
 function Race() {
   const { S, today } = useStore();
   const r = race(S, today), P = S.partner;
-  const lead = r.week.me === r.week.them ? 'Neck and neck this week' : r.week.me > r.week.them ? `You lead by ${r.week.me - r.week.them}` : `${P.name} leads by ${r.week.them - r.week.me}`;
+  const me = firstName(S.profile.name);
+  const lead = r.week.me === r.week.them ? 'Neck and neck this week' : r.week.me > r.week.them ? `${me} leads by ${r.week.me - r.week.them}` : `${P.name} leads by ${r.week.them - r.week.me}`;
   const max = Math.max(1, ...r.me.map((x) => x || 0), ...r.them.map((x) => x || 0));
   return (
     <section className="card race">
       <div className="race-top">
-        <Enso v={r.mineToday.score} label={`${r.mineToday.done}/${r.mineToday.total}`} sub="You" crown={r.first === 'me'} />
-        <div className="race-vs"><span>today</span><b>vs</b>{r.first ? <small>{r.first === 'me' ? 'You' : P.name} finished first</small> : <small>first to 100% wins the day</small>}</div>
-        <Enso v={r.theirsToday.score} label={`${r.theirsToday.done}/${r.theirsToday.total}`} sub={P.name} color="var(--r2)" crown={r.first === 'them'} />
+        <Player url={S.profile.avatar_url} name={me} v={r.mineToday.score} label={`${r.mineToday.done}/${r.mineToday.total} today`} color="var(--r1)" crown={r.first === 'me'} lead={r.mineToday.score > r.theirsToday.score} />
+        <div className="race-vs"><span>today</span><b>vs</b>{r.first ? <small>{r.first === 'me' ? me : P.name} finished first</small> : <small>first to 100% wins the day</small>}</div>
+        <Player url={P.avatar_url} name={P.name} v={r.theirsToday.score} label={`${r.theirsToday.done}/${r.theirsToday.total} today`} color="var(--r2)" crown={r.first === 'them'} lead={r.theirsToday.score > r.mineToday.score} />
       </div>
       <div className="race-week">
-        <div className="rw-h"><b>{lead}</b><span>this week: you {r.week.me} · {P.name} {r.week.them}</span></div>
+        <div className="rw-h"><b>{lead}</b><span>this week: {me} {r.week.me} · {P.name} {r.week.them}</span></div>
         <div className="rw-bars">{r.ks.map((k, i) => (
           <div key={k} className={`rw-d${k === today ? ' today' : ''}`}>
             <span className="rw-pair"><i className="me" style={{ height: `${((r.me[i] || 0) / max) * 100}%` }} /><i className="them" style={{ height: `${((r.them[i] || 0) / max) * 100}%` }} /></span>
             <small>{DOW[parse(k).getDay()][0]}</small>
           </div>
         ))}</div>
-        <div className="rw-key"><span><i className="me" />You</span><span><i className="them" />{P.name}</span>{r.bothRun > 0 && <span className="both">🔥 {r.bothRun} perfect day{r.bothRun > 1 ? 's' : ''} together</span>}</div>
+        <div className="rw-key"><span><i className="me" />{me}</span><span><i className="them" />{P.name}</span>{r.bothRun > 0 && <span className="both">🔥 {r.bothRun} perfect day{r.bothRun > 1 ? 's' : ''} together</span>}</div>
       </div>
     </section>
   );
@@ -89,26 +117,26 @@ function Race() {
 
 function Cheers() {
   const { S, A } = useStore();
-  const [open, setOpen] = useState(false);
+  const [grp, setGrp] = useState('cheer');
   const P = S.partner;
   const inbox = (S.cheers || []).filter((c) => c.to_id !== P.id).slice(0, 3);
+  const sentToday = (S.cheers || []).filter((c) => c.to_id === P.id && new Date(c.created_at).toDateString() === new Date().toDateString()).length;
   useEffect(() => { const t = setTimeout(() => A.seeCheers(), 2500); return () => clearTimeout(t); }, []);
+  const send = (e, c) => { flyCheer(e.currentTarget, c.id); A.sendCheer(c.id, c.text); };
   return (
     <section className="card cheers">
-      <div className="row-h"><h3>Cheers</h3><span className="sub">a little push goes a long way</span></div>
-      {inbox.length ? inbox.map((c) => (
+      <div className="row-h"><h3>Cheers</h3><span className="sub">{sentToday ? `${sentToday} sent today` : `cheer ${P.name} on`}</span></div>
+      <div className="ch-tabs" role="group">{[['cheer', 'High-fives'], ['nudge', 'Nudges']].map(([k, l]) => <button key={k} aria-pressed={grp === k} onClick={() => setGrp(k)}>{l}</button>)}</div>
+      <div className="ch-grid">{CHEERS.filter((c) => c.group === grp).map((c) => (
+        <button key={c.id} className="ch-c" onClick={(e) => send(e, c)} title={c.text}><img src={cheerArt(c.id)} alt="" /><span>{c.label}</span></button>
+      ))}</div>
+      {inbox.length > 0 && <div className="ch-inbox">{inbox.map((c) => (
         <div key={c.id} className={`cheer-note${c.seen_at ? '' : ' new'}`}>
-          <span className="cn-i">{ICON[c.kind] || '👏'}</span>
-          <span className="cn-b"><b>{P.name}</b><span>{c.text || (c.kind === 'nudge' ? 'nudged you' : 'sent a high-five')}</span></span>
+          <img className="cn-art" src={cheerArt(c.kind)} alt="" />
+          <span className="cn-b"><b>{P.name}</b><span>{c.text || cheerOf(c.kind).text}</span></span>
           <small>{ago(c.created_at)}</small>
         </div>
-      )) : <p className="hint">Nothing from {P.name} yet. Go first.</p>}
-      <div className="cheer-btns">
-        <button className="cb clap" onClick={() => A.sendCheer('clap', null)}><span>👏</span>High-five</button>
-        <button className="cb nudge" onClick={() => A.sendCheer('nudge', null)}><span>🔔</span>Nudge</button>
-        <button className="cb more" onClick={() => setOpen((o) => !o)} aria-expanded={open}><span>💬</span>Message</button>
-      </div>
-      {open && <div className="cheer-quick">{QUICK.map(([k, t]) => <button key={t} className="chip" onClick={() => { A.sendCheer(k, t); setOpen(false); }}>{t}</button>)}</div>}
+      ))}</div>}
     </section>
   );
 }

@@ -193,3 +193,47 @@ export function WeightChart({ pts, goal }) {
     </div>
   );
 }
+
+/** Weight, kept simple: one smooth trend line with a soft fill, where you started, where you are, and your goal. Tap to read a day. */
+export function WeightSimple({ pts, goal }) {
+  const [sel, setSel] = useState(null);
+  const W = 320, H = 140, pl = 8, pr = 8, pt = 22, pb = 18;
+  const raw = pts.map((p) => p.v);
+  const vs = raw.filter((v) => v != null);
+  if (!vs.length) return <div className="empty">No weigh-ins in this period yet.</div>;
+  // the 7-day average smooths out daily water swings; with few weigh-ins, use the weigh-ins themselves
+  const trend = vs.length >= 5 ? rolling(raw).map((v, i) => (raw.slice(0, i + 1).some((x) => x != null) ? v : null)) : raw;
+  const tv = trend.filter((v) => v != null);
+  let lo = Math.min(...tv), hi = Math.max(...tv);
+  const showGoal = goal != null && goal >= lo - 2;
+  if (showGoal) lo = Math.min(lo, goal);
+  const pad = Math.max((hi - lo) * 0.18, 0.4), mn = lo - pad, mx = hi + pad;
+  const step = (W - pl - pr) / Math.max(1, pts.length - 1);
+  const cx = (i) => pl + i * step;
+  const y = (v) => pt + ((mx - v) * (H - pt - pb)) / (mx - mn);
+  const P = trend.map((v, i) => (v == null ? null : [cx(i), y(v), v, i])).filter(Boolean);
+  const first = P[0], last = P[P.length - 1];
+  const area = P.length > 1 ? `${pathOf(P)} L${last[0].toFixed(1)} ${H - pb} L${first[0].toFixed(1)} ${H - pb} Z` : '';
+  const down = last[2] <= first[2];
+  const s = sel != null ? pts[sel] : null;
+  return (
+    <div className="dchart wsimple">
+      <div className="dc-read">{s ? <><b>{s.title}</b><span>{s.v != null ? `${s.v.toFixed(1)} kg` : 'no weigh-in'}</span></>
+        : <span className="sub">7-day average · tap a day</span>}</div>
+      <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Weight trend from ${first[2].toFixed(1)} to ${last[2].toFixed(1)} kg`}>
+        <defs><linearGradient id="wsg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={down ? 'var(--r3)' : 'var(--r2)'} stopOpacity=".28" /><stop offset="1" stopColor={down ? 'var(--r3)' : 'var(--r2)'} stopOpacity="0" /></linearGradient></defs>
+        {showGoal && <><line className="goal" x1={pl} x2={W - pr} y1={y(goal)} y2={y(goal)} /><text x={W - pr} y={y(goal) - 5} textAnchor="end" className="tg">goal {goal} kg</text></>}
+        {area && <path d={area} fill="url(#wsg)" />}
+        {P.length > 1 && <path d={pathOf(P)} fill="none" stroke={down ? 'var(--r3)' : 'var(--r2)'} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+        <circle cx={first[0]} cy={first[1]} r="4" fill="var(--surface)" stroke="var(--muted)" strokeWidth="2" />
+        <text x={first[0] + 2} y={first[1] - 9} className="ws-l">{first[2].toFixed(1)}</text>
+        <circle cx={last[0]} cy={last[1]} r="5.5" fill={down ? 'var(--r3)' : 'var(--r2)'} stroke="var(--surface)" strokeWidth="2.5" />
+        <text x={last[0] - 2} y={last[1] - 10} textAnchor="end" className="ws-l now">{last[2].toFixed(1)}</text>
+        {sel != null && trend[sel] != null && <circle cx={cx(sel)} cy={y(trend[sel])} r="5" fill="var(--ink)" />}
+        <text x={pl} y={H - 3} className="ws-x">{pts[0].title?.split(',')[1]?.trim() || pts[0].label}</text>
+        <text x={W - pr} y={H - 3} textAnchor="end" className="ws-x">today</text>
+        {pts.map((p, i) => <rect key={i} x={cx(i) - step / 2} y="0" width={step} height={H} fill="transparent" onClick={() => setSel(sel === i ? null : i)} />)}
+      </svg>
+    </div>
+  );
+}

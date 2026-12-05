@@ -36,8 +36,16 @@ function Overview() {
   const areas = {};
   cs.forEach((c) => c.d.workouts.forEach((w) => { areas[w.area] = (areas[w.area] || 0) + Number(w.minutes); }));
   const amax = Math.max(1, ...Object.values(areas));
-  const recent = Object.keys(S.days).sort().reverse().flatMap((k) => (S.days[k].workouts || []).map((w) => ({ ...w, k }))).slice(0, 8);
-  const setsOn = (k) => (S.sets || []).filter((s) => s.day === k).length;
+  // the workouts you do most: last 30 days, top 5
+  const k30 = lastN(30, parse(today))[0];
+  const most = {};
+  Object.keys(S.days).filter((k) => k >= k30 && k <= today).forEach((k) => (S.days[k].workouts || []).forEach((w) => {
+    const id = w.type_id || w.name;
+    const m = (most[id] ||= { id, w, n: 0, min: 0, kcal: 0 });
+    m.n += 1; m.min += Number(w.minutes) || 0; m.kcal += Number(w.kcal) || 0;
+  }));
+  const top = Object.values(most).sort((a, b) => b.n - a.n || b.min - a.min).slice(0, 5);
+  const topMax = Math.max(1, ...top.map((x) => x.n));
   return (
     <>
       <section className="card wo-hero">
@@ -68,14 +76,20 @@ function Overview() {
           <div key={a} className="wo-area"><span>{a}</span><i><em style={{ width: `${(m / amax) * 100}%` }} /></i><b>{f0(m)}</b></div>
         ))}</div> : <p className="hint">No workouts in the last 14 days.</p>}
       </section>
-      <section className="card"><div className="row-h"><h3>Recent sessions</h3></div>
-        {recent.length ? <div className="wo-recent">{recent.map((w) => (
-          <button key={w.id} className="wo-r" onClick={() => open('day', { k: w.k })}>
-            <img src={workoutArt(S.wtypes.find((x) => x.id === w.type_id) || w)} alt="" />
-            <span className="wo-rb"><b>{w.name}</b><small>{parse(w.k).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · {w.area}{setsOn(w.k) ? ` · ${setsOn(w.k)} sets` : ''}</small></span>
-            <span className="wo-rn"><b>{f0(w.minutes)}</b> min<br /><small>{f0(w.kcal)} kcal</small></span>
-          </button>
-        ))}</div> : <p className="hint">Nothing logged yet.</p>}
+      <section className="card"><div className="row-h"><h3>Your top workouts</h3><span className="sub">sessions · 30 days</span></div>
+        {top.length ? <div className="wo-top">{top.map((x, i) => {
+          const wt = S.wtypes.find((y) => y.id === x.w.type_id) || x.w;
+          return (
+            <div key={x.id} className="wo-t">
+              <img src={workoutArt(wt)} alt="" />
+              <div className="wo-tb">
+                <div className="wo-tt"><b>{i + 1}. {wt.name || x.w.name}</b><span><b>{x.n}</b>×</span></div>
+                <i className="wo-tbar"><em style={{ width: `${(x.n / topMax) * 100}%` }} /></i>
+                <small>{f0(x.min)} min · {f0(x.kcal)} kcal</small>
+              </div>
+            </div>
+          );
+        })}</div> : <p className="hint">Log a few workouts and your favourites show up here.</p>}
       </section>
     </>
   );
@@ -93,8 +107,9 @@ function LogSet() {
   const todays = (S.sets || []).filter((s) => s.day === today);
   const Step = ({ v, set, step, label, unit, min = 0 }) => (
     <div className="st-box"><span>{label}</span>
-      <div className="st-ctl"><button type="button" onClick={() => set(Math.max(min, Math.round((v - step) * 10) / 10))} aria-label={`Less ${label}`}>−</button>
-        <b>{v}<small>{unit}</small></b><button type="button" onClick={() => set(Math.round((v + step) * 10) / 10)} aria-label={`More ${label}`}>+</button></div></div>
+      <b className="st-v">{v}<small>{unit}</small></b>
+      <div className="st-btns"><button type="button" onClick={() => set(Math.max(min, Math.round((v - step) * 10) / 10))} aria-label={`Less ${label}`}>−</button>
+        <button type="button" onClick={() => set(Math.round((v + step) * 10) / 10)} aria-label={`More ${label}`}>+</button></div></div>
   );
   return (
     <section className="card log-set">
@@ -104,7 +119,7 @@ function LogSet() {
       <div className="ex-chips">{known.slice(0, 8).map((x) => <button key={x} type="button" className={`chip${ex === x ? ' on' : ''}`} onClick={() => pick(x)}>{x}</button>)}</div>
       {last && <p className="hint">Last time: {setLabel(last)} on {short(last.day)}. Beat it by one rep or 2.5 kg.</p>}
       <div className="st-row">
-        <Step v={w} set={setW} step={2.5} label="Weight" unit=" kg" />
+        <Step v={w} set={setW} step={2.5} label="Weight" unit="kg" />
         <Step v={r} set={setR} step={1} label="Reps" unit="" min={1} />
         <Step v={n} set={setN} step={1} label="Sets" unit="" min={1} />
       </div>

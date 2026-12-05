@@ -6,6 +6,8 @@ import { MEALS } from '../lib/dates.js';
 import { MEAL_DUE, mealPlan } from '../lib/mealplan.js';
 import { pushSupport, subscribePush } from '../lib/push.js';
 import { supabase } from '../lib/supabase.js';
+import PhotoField from '../components/PhotoField.jsx';
+import { catchUpDays } from './CatchUp.jsx';
 
 const NUDGE_LABEL = { sleep: 'Wake-up time (morning)', weight: 'Morning weight', routine: 'Morning routine', water: 'Water check', close_day: 'Sign off and bedtime (night)' };
 const TARGETS = [
@@ -16,20 +18,46 @@ const TARGETS = [
 ];
 
 export default function Settings() {
-  const [tab, setTab] = useState('targets');
+  const [tab, setTab] = useState('you');
   return (
     <>
       <h2>Settings</h2>
-      <div className="seg" role="group" aria-label="Settings sections">
-        {[['targets', 'Targets'], ['meals', 'Meals'], ['nudges', 'Nudges'], ['health', 'Sync'], ['account', 'Account']].map(([id, l]) => (
+      <div className="seg set-seg" role="group" aria-label="Settings sections">
+        {[['you', 'You'], ['targets', 'Targets'], ['meals', 'Meals'], ['nudges', 'Nudges'], ['health', 'Sync'], ['account', 'Account']].map(([id, l]) => (
           <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{l}</button>
         ))}
       </div>
+      {tab === 'you' && <You />}
       {tab === 'targets' && <Targets />}
       {tab === 'meals' && <MealPlan />}
       {tab === 'nudges' && <Nudges />}
       {tab === 'health' && <HealthSync />}
       {tab === 'account' && <Account />}
+    </>
+  );
+}
+
+/** Your photo, filling in past days, and the setup pages again. */
+function You() {
+  const { S, A, today, open, toast } = useStore();
+  const miss = catchUpDays(S, today).length;
+  return (
+    <>
+      <div className="you-card">
+        <PhotoField value={S.profile.avatar_url || null} kind="avatar" icon="lotus" onChange={async (url) => {
+          try { await A.saveProfile({ avatar_url: url }); toast(url ? 'Photo saved' : 'Photo removed'); } catch { toast('Run migration 0018 to save photos'); }
+        }} />
+        <div><b>{S.profile.name || 'You'}</b><small>Your partner sees this photo in Together.</small></div>
+      </div>
+      <button className="set-row" onClick={() => open('catchUp')}>
+        <span className="sr-i">🗓️</span><span className="sr-b"><b>Fill in past days</b><small>{miss ? `${miss} recent day${miss > 1 ? 's' : ''} with nothing logged. Fill them with your usual day.` : 'Nothing missing in the last two weeks.'}</small></span><span className="sr-go">›</span>
+      </button>
+      <button className="set-row" onClick={() => open('supps')}>
+        <span className="sr-i">💊</span><span className="sr-b"><b>My supplements</b><small>Pick yours, read what each one does.</small></span><span className="sr-go">›</span>
+      </button>
+      <button className="set-row" onClick={() => open('onboarding')}>
+        <span className="sr-i">🌱</span><span className="sr-b"><b>Run setup again</b><small>Goal, targets, habits, workouts and partner, step by step.</small></span><span className="sr-go">›</span>
+      </button>
     </>
   );
 }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9A5A"/><stop offset="1" stop-color="#E6394A"/></linearGradient>
+<radialGradient id="h" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+<rect width="120" height="120" rx="34" fill="url(#g)"/><rect width="120" height="120" rx="34" fill="url(#h)"/>
+<circle cx="60" cy="64" r="38" fill="#fff" opacity=".18"/><path d="M22 20L23.8 24.2L28 26L23.8 27.8L22 32L20.2 27.8L16 26L20.2 24.2Z" fill="#FFFFFF" opacity=".9"/><path d="M98 25.5L99.35 28.65L102.5 30L99.35 31.35L98 34.5L96.65 31.35L93.5 30L96.65 28.65Z" fill="#FFFFFF" opacity=".9"/><path d="M94 91L95.5 94.5L99 96L95.5 97.5L94 101L92.5 97.5L89 96L92.5 94.5Z" fill="#FFFFFF" opacity=".9"/><path d="M60 16C74 36 92 50 88 76C85 97 72 106 60 106C46 106 32 96 32 77C32 60 44 52 46 38C52 48 54 54 58 56C62 44 60 30 60 16Z" fill="#FFD25A"/><path d="M60 52C68 64 76 70 74 84C72 96 66 100 60 100C52 100 46 94 46 84C46 74 54 70 55 62C58 68 59 70 60 70Z" fill="#FFF3C2"/></svg>

@@ -7,6 +7,7 @@ import { addDays, key, parse, todayKey } from './lib/dates.js';
 import { calcDay, emptyDay, taskName } from './lib/calc.js';
 import { habitArt } from './lib/art.js';
 import { byTitle } from './lib/challenges.js';
+import { cheerOf } from './lib/cheers.js';
 import { MEAL_DUE, mealPlan } from './lib/mealplan.js';
 import { MEALS } from './lib/dates.js';
 
@@ -110,7 +111,7 @@ export function StoreProvider({ session, children }) {
     const since = key(addDays(new Date(), -35));
     const pi = await supabase.rpc('partner_info');
     if (pi.error) return { couple: false, partner: null, pDays: {}, pScores: {}, teams: [], cheers: [], myScores: {} };
-    const partner = pi.data?.[0] ? { id: pi.data[0].id, name: pi.data[0].name } : null;
+    const partner = pi.data?.[0] ? { id: pi.data[0].id, name: pi.data[0].name, avatar_url: pi.data[0].avatar_url || null } : null;
     const [teams, cheers, myScores, pRows, pScores] = await Promise.all([
       fetchAll(() => supabase.from('team_habits').select('*').eq('archived', false).order('created_at')).catch(() => []),
       fetchAll(() => supabase.from('cheers').select('*').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false })).catch(() => []),
@@ -124,6 +125,15 @@ export function StoreProvider({ session, children }) {
       teams: teams.filter((t) => !partner || t.members.includes(partner.id)), cheers };
   }
   const refreshCouple = async () => { if (!ref.current) return; Object.assign(ref.current, await loadCouple()); render(); };
+  // a partner's high-five should land while the app is open: check every 30 s when visible
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    const tick = () => { if (document.visibilityState === 'visible' && ref.current?.partner) refreshCouple().catch(() => {}); };
+    const t = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   // Publish today's (and yesterday's) summary of SHARED habits for the partner to see. Only the summary leaves this phone.
   const sent = useRef({});
@@ -214,6 +224,19 @@ export function StoreProvider({ session, children }) {
         commit(() => { d.log = row; });
         cheer(k, before);
       } catch { commit(() => { d.log = prev; }); }
+    },
+    /** Tick a supplement for the day. When all your supplements are in, the Supplements habit is done. */
+    toggleSupp: async (k, id) => {
+      const S = ref.current, cur = day(k).log?.supps || [];
+      const supps = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      await A.saveDay(k, { supps });
+      const favs = S.profile.prefs?.supps || [];
+      const task = S.tasks.find((t) => !t.archived && t.type === 'check' && /supplement|vitamin/i.test(t.name || ''));
+      if (task && favs.length) {
+        const all = favs.every((f) => supps.includes(f));
+        if (!!day(k).tlogs[task.id]?.done !== all) await A.setTaskLog(k, task, { done: all });
+      }
+      track('supp_toggled', {});
     },
     addWater: (k, ml) => {
       const cur = day(k).log?.water_ml || 0;
@@ -649,7 +672,8 @@ export function StoreProvider({ session, children }) {
       if (!S.partner) return;
       const row = await q(supabase.from('cheers').insert({ from_id: uid, to_id: S.partner.id, kind, text }).select().single());
       commit((S2) => { S2.cheers = [row, ...(S2.cheers || [])]; });
-      toast(kind === 'nudge' ? `Nudge sent to ${S.partner.name}` : `High-five sent to ${S.partner.name}`);
+      const c = cheerOf(kind);
+      toast(`${c.label} sent to ${S.partner.name}`);
       track('cheer_sent', { kind });
     },
     seeCheers: async () => {

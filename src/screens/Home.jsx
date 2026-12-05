@@ -11,8 +11,12 @@ import { challengeProgress, habitStreaks, streak, taskName } from '../lib/calc.j
 import { Challenges, QuoteCard, Recap, WinCelebration } from '../components/Gamify.jsx';
 import { DOW, lastN, parse } from '../lib/dates.js';
 import { race } from '../lib/couple.js';
-import { catchUpDays } from '../sheets/CatchUp.jsx';
-import { Enso } from './Together.jsx';
+import { Enso, flyCheer } from './Together.jsx';
+import Avatar, { firstName } from '../components/Avatar.jsx';
+import { cheerArt, cheerOf } from '../lib/cheers.js';
+import { mySupps, takenOn } from '../lib/supplements.js';
+import { isDemo } from '../lib/demo.js';
+import ZenCards from '../components/ZenCards.jsx';
 
 const SHORT = { water: 'Water', protein: 'Protein', workout: 'Workout', steps: 'Steps', sleep: 'Sleep' };
 const shortName = (t) => SHORT[t.auto_key] || (/^read/i.test(t.name) ? 'Reading' : /job/i.test(t.name) ? 'Jobs' : t.name.split(' ')[0]);
@@ -56,6 +60,11 @@ function useHabit(task, credit) {
     return { line, btn: done ? null : `+${step}`, act: () => A.setTaskLog(today, task, { value: (Number(tl.value) || 0) + step }), tap: go };
   }
   if (task.type === 'checklist') return { line: `${Math.round(credit * 100)}% of steps`, btn: 'Open', act: () => open('taskOne', { id: task.id }) };
+  if (/supplement|vitamin/i.test(task.name || '')) {
+    const favs = mySupps(S), took = takenOn(S, today);
+    const n = favs.filter((x) => took.includes(x.id)).length;
+    return { line: favs.length ? `${n} of ${favs.length} taken` : 'Pick your supplements', btn: done ? null : 'Log', act: () => open('supps'), tap: () => open('supps') };
+  }
   const toggle = () => A.setTaskLog(today, task, { done: !tl.done });
   return { line: done ? 'Done today' : 'Not done yet', btn: done ? null : 'Done', act: toggle, tap: toggle };
 }
@@ -151,72 +160,122 @@ function HabitDots({ list }) {
   );
 }
 
-/** A note from your partner, once. */
-function CheerBanner({ goTab }) {
+/** Your partner's high-five lands on your screen: the picture pops, little copies float up, and you can send one back. */
+function CheerBurst() {
   const { S, A } = useStore();
   const P = S.partner;
-  const c = P && (S.cheers || []).find((x) => x.from_id === P.id && !x.seen_at);
+  const shown = useRef(new Set());
+  const [c, setC] = useState(null);
+  const next = P && (S.cheers || []).find((x) => x.from_id === P.id && !x.seen_at && !shown.current.has(x.id));
+  useEffect(() => {
+    if (!next || c) return undefined;
+    shown.current.add(next.id); setC(next);
+    return undefined;
+  }, [next?.id, c]);
+  useEffect(() => { if (!c) return undefined; const t = setTimeout(() => done(), 7000); return () => clearTimeout(t); }, [c]);
   if (!c) return null;
+  const ch = cheerOf(c.kind);
+  const done = () => { setC(null); A.seeCheers(); };
+  const bits = Array.from({ length: 14 }, (_, i) => ({ l: 4 + ((i * 37) % 92), d: (i % 7) * 0.18, s: 26 + ((i * 13) % 26), r: ((i * 47) % 60) - 30 }));
   return (
-    <section className="cheer-banner">
-      <span className="cb-i">{c.kind === 'nudge' ? '🔔' : '👏'}</span>
-      <button className="cb-b" onClick={() => goTab?.('together')}><b>{P.name}</b><span>{c.text || (c.kind === 'nudge' ? 'nudged you. Your move!' : 'sent you a high-five')}</span></button>
-      <button className="cb-back" onClick={() => { A.sendCheer('clap', 'Thank you!'); A.seeCheers(); }}>👏 Back</button>
+    <div className="burst" role="dialog" aria-label={`${P.name}: ${c.text || ch.text}`} onClick={done}>
+      {bits.map((b, i) => <img key={i} className="burst-bit" src={cheerArt(c.kind)} alt="" style={{ left: `${b.l}%`, width: b.s, animationDelay: `${b.d}s`, '--r': `${b.r}deg` }} />)}
+      <div className="burst-card" onClick={(e) => e.stopPropagation()}>
+        <div className="burst-who"><Avatar url={P.avatar_url} name={P.name} size={44} color="var(--r2)" /><b>{P.name}</b><span>sent you</span></div>
+        <img className="burst-art" src={cheerArt(c.kind)} alt="" />
+        <p className="burst-t">{c.text || ch.text}</p>
+        <div className="burst-btns">
+          <button className="btn" onClick={(e) => { flyCheer(e.currentTarget, 'highfive'); A.sendCheer('highfive', 'High-five back! ✋'); setTimeout(done, 500); }}>✋ High-five back</button>
+          <button className="btn ghost" onClick={done}>Thanks!</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** New accounts that haven't been set up yet: one tap to the setup pages. */
+function SetupTouch() {
+  const { S, open } = useStore();
+  if (S.profile.prefs?.onboarded === true || isDemo({ user: { email: S.email } })) return null;
+  return (
+    <button className="setup-touch" onClick={() => open('onboarding')}>
+      <span className="st-ic">🌱</span>
+      <span className="st-b"><b>Set up your Daily Hundred</b><small>Your goal, targets, habits and partner. About a minute.</small></span>
+      <span className="st-go">›</span>
+    </button>
+  );
+}
+
+/** You and your partner today: a little face-off. Photos, a tug-of-war bar, who leads, and a one-tap high-five. */
+function PartnerStrip({ goTab }) {
+  const { S, today, A } = useStore();
+  if (!S.couple) return null;
+  if (!S.partner) {
+    return (
+      <button className="duo invite" onClick={() => goTab?.('together')}>
+        <img className="duo-bg" src="/art/zen-together.svg" alt="" />
+        <span className="duo-inv"><b>Build habits together</b><small>Pair with your partner: a daily race, shared goals and high-fives.</small><em>Invite your partner ›</em></span>
+      </button>
+    );
+  }
+  const r = race(S, today), P = S.partner, me = firstName(S.profile.name);
+  const a = r.mineToday.score || 0, b = r.theirsToday.score || 0;
+  const lead = a === b ? null : a > b ? 'me' : 'them';
+  const share = a + b > 0 ? a / (a + b) : 0.5;
+  const line = r.first ? `${r.first === 'me' ? me : P.name} finished first today` : lead ? `${lead === 'me' ? me : P.name} is ahead today` : a > 0 ? 'Neck and neck today' : 'Who goes first today?';
+  const week = r.week.me === r.week.them ? 'Tied this week' : r.week.me > r.week.them ? `${me} leads the week by ${r.week.me - r.week.them}` : `${P.name} leads the week by ${r.week.them - r.week.me}`;
+  const Side = ({ who, url, name, v, done, total, color }) => (
+    <span className={`duo-p ${who}${lead === who ? ' lead' : ''}`}>
+      <span className="duo-ring">
+        <Enso v={v} size={70} label="" color={color} crown={r.first === who} />
+        <Avatar url={url} name={name} size={50} color={color} className="duo-av" />
+      </span>
+      <b>{name}</b><small>{done}/{total}</small>
+    </span>
+  );
+  return (
+    <section className="duo" onClick={() => goTab?.('together')} role="button" tabIndex={0} aria-label="Open Together">
+      <div className="duo-top">
+        <Side who="me" url={S.profile.avatar_url} name={me} v={a} done={r.mineToday.done} total={r.mineToday.total} color="var(--r1)" />
+        <span className="duo-vs"><i>VS</i><small>today</small></span>
+        <Side who="them" url={P.avatar_url} name={P.name} v={b} done={r.theirsToday.done} total={r.theirsToday.total} color="var(--r2)" />
+      </div>
+      <div className="duo-tug" aria-hidden="true"><i className="me" style={{ width: `${share * 100}%` }} /><i className="them" /><em style={{ left: `${share * 100}%` }} /></div>
+      <div className="duo-foot">
+        <span><b>{line}</b><small>{week}{r.bothRun > 0 ? ` · 🔥 ${r.bothRun} perfect together` : ''}</small></span>
+        <button className="duo-hi" onClick={(e) => { e.stopPropagation(); flyCheer(e.currentTarget, 'highfive'); A.sendCheer('highfive', 'High-five! Keep going ✋'); }}>
+          <img src="/cheer/highfive.svg" alt="" />High-five</button>
+      </div>
     </section>
   );
 }
 
-/** You and your partner today, in one glance. */
-function PartnerStrip({ goTab }) {
+/** Open to-dos: not part of the score, they just live next to the things to record. */
+function useOpenTodos() {
   const { S, today } = useStore();
-  if (!S.couple) return null;
-  if (!S.partner) {
-    return (
-      <button className="pstrip invite" onClick={() => goTab?.('together')}>
-        <span className="ps-ic">👫</span><span className="ps-b"><b>Build habits together</b><small>Pair with your partner: race, share goals, cheer each other on</small></span><span className="ps-go">›</span>
-      </button>
-    );
-  }
-  const r = race(S, today), P = S.partner;
-  return (
-    <button className="pstrip" onClick={() => goTab?.('together')}>
-      <Enso v={r.mineToday.score} size={52} label={`${r.mineToday.done}`} />
-      <span className="ps-b"><b>You {r.mineToday.done}/{r.mineToday.total} · {P.name} {r.theirsToday.done}/{r.theirsToday.total}</b>
-        <small>{r.first ? `${r.first === 'me' ? 'You' : P.name} finished first today 👑` : r.week.me === r.week.them ? 'Tied this week' : r.week.me > r.week.them ? `You lead the week by ${r.week.me - r.week.them}` : `${P.name} leads the week by ${r.week.them - r.week.me}`}</small></span>
-      <Enso v={r.theirsToday.score} size={52} label={`${r.theirsToday.done}`} color="var(--r2)" />
-    </button>
-  );
-}
-
-/** To-dos live in a sheet now; this is the way in. Not part of the score. */
-function TodoTouch() {
-  const { S, today, open } = useStore();
   const open_ = S.tasks.filter((t) => t.type === 'todo' && !t.archived && !S.tasks.some((x) => x.carried_from === t.id)
-    && !(t.on_day && S.days[t.on_day]?.tlogs[t.id]?.done) && (!t.on_day || t.on_day <= today));
-  const done = S.tasks.filter((t) => t.type === 'todo' && !t.archived && t.on_day === today && S.days[today]?.tlogs[t.id]?.done).length;
-  return (
-    <button className="todo-touch" onClick={() => open('todos')}>
-      <span className="tt-ic">☑︎</span>
-      <span className="tt-b"><b>To-do</b><small>{open_.length ? open_.slice(0, 2).map((t) => t.name).join(' · ') + (open_.length > 2 ? ` +${open_.length - 2}` : '') : done ? `${done} done today. Nice.` : 'Nothing on the list'}</small></span>
-      <span className="tt-n">{open_.length || '+'}</span>
-    </button>
-  );
+    && t.on_day && t.on_day <= today && !S.days[t.on_day]?.tlogs[t.id]?.done);
+  return open_;
 }
 
-/** What the app still needs from you today. Each item disappears once it's logged. */
+/** What the app still needs from you today, plus your to-do list. Each record item pops once it's logged. */
 function ToRecord() {
   const { S, today, calc, open } = useStore();
   const seen = useRef({});          // last render's items, so a logged one can pop before it goes
   const [, force] = useState(0);
   const c = calc(today);
   const h = new Date().getHours();
+  const has = (k) => S.tasks.some((t) => !t.archived && t.type === 'auto' && t.auto_key === k);
   const items = [];
-  if (!c.sleep && h >= 4) items.push(['sleep', '🌙', 'Sleep', 'hours and sleep score', () => open('sleep')]);
-  else if (c.sleep && c.log.sleep_score == null) items.push(['score', '✨', 'Sleep score', `${c.sleep} h logged, add the score`, () => open('sleep')]);
+  if (has('sleep') && !c.sleep && h >= 4) items.push(['sleep', '🌙', 'Sleep', 'hours and sleep score', () => open('sleep')]);
+  else if (has('sleep') && c.sleep && c.log.sleep_score == null) items.push(['score', '✨', 'Score', `${c.sleep} h logged, add the sleep score`, () => open('sleep')]);
   if (c.weight == null && h >= 4) items.push(['weight', '⚖️', 'Weight', 'before breakfast is best', () => open('weightPage')]);
-  if (c.steps == null && h >= 18) items.push(['steps', '👣', 'Steps', 'sync from Apple Watch', runShortcut]);
-  const miss = catchUpDays(S, today).filter((d) => d.k >= lastN(14, parse(today))[0]);
-  if (miss.length) items.push(['catch', '🗓️', `Catch up ${miss.length}`, 'fill missed days in one tap', () => open('catchUp')]);
+  if (has('steps') && c.steps == null && h >= 18) items.push(['steps', '👣', 'Steps', 'sync from Apple Watch', runShortcut]);
+  const todos = useOpenTodos();
+  if (todos.length) items.push(['todo', '☑️', 'To-do', todos.map((t) => t.name).join(', '), () => open('todos'), todos.length]);
+  const favs = mySupps(S), took = takenOn(S, today);
+  const left = favs.filter((x) => !took.includes(x.id)).length;
+  if (favs.length && left) items.push(['supps', '💊', 'Supplements', `${left} still to take`, () => open('supps'), left]);
   const ids = items.map((x) => x[0]);
   const leaving = Object.values(seen.current).filter((x) => !ids.includes(x[0]) && !x.gone);
   useEffect(() => {
@@ -224,14 +283,18 @@ function ToRecord() {
     const tm = setTimeout(() => { leaving.forEach((x) => { x.gone = true; }); seen.current = Object.fromEntries(items.map((x) => [x[0], x])); force((n) => n + 1); }, 450);
     return () => clearTimeout(tm);
   });
-  const show = [...items.map((x) => [...x, false]), ...leaving.map((x) => [...x.slice(0, 5), true])];
-  if (!show.length) return null;
+  const show_ = [...items.map((x) => ({ x, pop: false })), ...leaving.map((x) => ({ x, pop: true }))];
+  const show = show_;
+  if (!show.length) return null;   // nothing to record: no heading either
   return (
     <section className="to-record">
       <div className="tr-h"><h3>To record</h3><span className="sub">{items.length ? `${items.length} left` : 'all done ✓'}</span></div>
-      <div className="tr-row">{show.map(([id, e, l, sub, go, pop]) => (
-        <button key={id} className={`tr-item${pop ? ' pop' : ''}`} onClick={go} title={sub}><span className="tr-e">{e}</span><b>{l}</b><span className="tr-plus">+</span></button>
-      ))}</div>
+      <div className="tr-row">
+        {show.map(({ x: [id, e, l, sub, go, n], pop }) => (
+          <button key={id} className={`tr-item${pop ? ' pop' : ''}`} onClick={go} title={sub}>
+            <span className="tr-e">{e}</span><b>{l}</b>{n ? <span className="tr-n">{n}</span> : <span className="tr-plus">+</span>}</button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -245,15 +308,16 @@ export default function Home({ goTab }) {
   const doneN = list.filter((x) => x.credit >= 0.999).length;
   const perfect = streak(S, today);
   const days = lastN(7, parse(today));
-  const msg = !list.length ? 'Add a habit to start.' : doneN === list.length ? 'Everything done. Perfect day!' : list.length - doneN === 1 ? 'One left. Finish it.' : doneN ? `${list.length - doneN} left today.` : 'Start with the easiest one.';
+  const sub = !list.length ? 'Add a habit to start' : doneN === list.length ? 'Perfect day. All done!' : `${doneN} of ${list.length} habits done`;
   const R = 40, C = 2 * Math.PI * R;
   const streaks = list.filter((x) => x.st?.run >= 2).sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999) || b.st.run - a.st.run).slice(0, 4);
   const chals = Object.fromEntries((S.challenges || []).filter((x) => x.status === 'active').map((x) => [x.task_id, challengeProgress(S, x, today)]));
 
   return (
     <>
+      <SetupTouch />
       <QuoteCard />
-      <CheerBanner goTab={goTab} />
+      <CheerBurst />
       <Alerts k={today} />
       <section className={`card hb-hero${doneN === list.length && list.length ? ' perfect' : ''}`} onClick={(e) => { if (!e.target.closest('.hb-week')) open('insights', { m: 'score' }); }} role="button" tabIndex={0} aria-label="See your numbers">
         <span className="hb-ring">
@@ -264,8 +328,8 @@ export default function Home({ goTab }) {
           <b>{doneN}<small>/{list.length}</small></b>
         </span>
         <div className="hb-b">
-          <div className="hb-msg">{msg}</div>
-          <div className="sub">Day score {pct(c.score)}{perfect ? ` · ${perfect} perfect day${perfect > 1 ? 's' : ''} in a row` : ''}</div>
+          <div className="hb-msg">Today's score <b>{pct(c.score)}</b></div>
+          <div className="sub">{sub}{perfect ? ` · ${perfect} perfect day${perfect > 1 ? 's' : ''}` : ''}</div>
           {streaks.length > 0 && <div className="hb-streaks">{streaks.map((x) => (
             <span key={x.task.id} className={x.credit >= 0.999 ? 'safe' : 'risk'} title={x.credit >= 0.999 ? 'Done today' : 'Not done yet today'}>🔥 {x.st.run} <em>{shortName(x.task)}</em></span>
           ))}</div>}
@@ -281,10 +345,9 @@ export default function Home({ goTab }) {
       </section>
 
       <ToRecord />
-      <TodoTouch />
 
       <section className="hb-sec" aria-label="Today's habits">
-        <div className="hb-lh"><h3>Today's practice</h3><button className="link" onClick={() => open('task')}>+ Habit</button></div>
+        <div className="hb-lh"><h3>Today's practice</h3><span className="hb-links"><button className="link" onClick={() => open('todos')}>☑ To-dos</button><button className="link" onClick={() => open('task')}>+ Habit</button></span></div>
         <HabitDots list={sorted} />
         <div className="hb-carousel">
           {sorted.map((x, i) => <HabitCard key={x.task.id} task={x.task} credit={x.credit} st={x.st} chal={chals[x.task.id]} />)}
@@ -296,6 +359,7 @@ export default function Home({ goTab }) {
 
       <Challenges />
       <Recap />
+      <ZenCards today={today} />
       <WinCelebration />
     </>
   );
