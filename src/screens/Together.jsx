@@ -7,7 +7,7 @@ import { habitArt } from '../lib/art.js';
 import { taskName } from '../lib/calc.js';
 import { race, teamWeek } from '../lib/couple.js';
 import { DOW, parse } from '../lib/dates.js';
-import { CHEERS, cheerArt, cheerOf } from '../lib/cheers.js';
+import { CHEERS, cheerArt } from '../lib/cheers.js';
 import Avatar, { firstName } from '../components/Avatar.jsx';
 
 /** The picture flies up from the button you tapped: your cheer is on its way. */
@@ -24,7 +24,6 @@ export function flyCheer(el, kind) {
       { duration: 900 + i * 120, delay: i * 70, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => img.remove();
   }
 }
-const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${Math.max(1, m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 
 /** An ink enso: the day's progress drawn as a brush circle. */
 export function Enso({ v = 0, size = 86, label, sub, color = 'var(--r1)', crown }) {
@@ -119,24 +118,15 @@ function Cheers() {
   const { S, A } = useStore();
   const [grp, setGrp] = useState('cheer');
   const P = S.partner;
-  const inbox = (S.cheers || []).filter((c) => c.to_id !== P.id).slice(0, 3);
-  const sentToday = (S.cheers || []).filter((c) => c.to_id === P.id && new Date(c.created_at).toDateString() === new Date().toDateString()).length;
   useEffect(() => { const t = setTimeout(() => A.seeCheers(), 2500); return () => clearTimeout(t); }, []);
   const send = (e, c) => { flyCheer(e.currentTarget, c.id); A.sendCheer(c.id, c.text); };
   return (
-    <section className="card cheers">
-      <div className="row-h"><h3>Cheers</h3><span className="sub">{sentToday ? `${sentToday} sent today` : `cheer ${P.name} on`}</span></div>
-      <div className="ch-tabs" role="group">{[['cheer', 'High-fives'], ['nudge', 'Nudges']].map(([k, l]) => <button key={k} aria-pressed={grp === k} onClick={() => setGrp(k)}>{l}</button>)}</div>
-      <div className="ch-grid">{CHEERS.filter((c) => c.group === grp).map((c) => (
+    <section className="card cheers sm">
+      <div className="row-h"><h3>Cheer {P.name}</h3>
+        <div className="ch-tabs" role="group">{[['cheer', 'High-fives'], ['nudge', 'Nudges']].map(([k, l]) => <button key={k} aria-pressed={grp === k} onClick={() => setGrp(k)}>{l}</button>)}</div></div>
+      <div className="ch-row">{CHEERS.filter((c) => c.group === grp).map((c) => (
         <button key={c.id} className="ch-c" onClick={(e) => send(e, c)} title={c.text}><img src={cheerArt(c.id)} alt="" /><span>{c.label}</span></button>
       ))}</div>
-      {inbox.length > 0 && <div className="ch-inbox">{inbox.map((c) => (
-        <div key={c.id} className={`cheer-note${c.seen_at ? '' : ' new'}`}>
-          <img className="cn-art" src={cheerArt(c.kind)} alt="" />
-          <span className="cn-b"><b>{P.name}</b><span>{c.text || cheerOf(c.kind).text}</span></span>
-          <small>{ago(c.created_at)}</small>
-        </div>
-      ))}</div>}
     </section>
   );
 }
@@ -167,18 +157,33 @@ function TeamCard({ team }) {
 }
 
 function PartnerToday() {
-  const { S, today } = useStore();
-  const rows = (S.pDays?.[today] || []).slice().sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999));
+  const { S, today, A } = useStore();
+  const rows = (S.pDays?.[today] || []).slice().sort((a, b) => (b.credit >= 0.999) - (a.credit >= 0.999) || b.credit - a.credit);
   const P = S.partner;
+  const done = rows.filter((r) => r.credit >= 0.999).length;
+  const p = rows.length ? rows.reduce((a, r) => a + Math.min(1, r.credit), 0) / rows.length : 0;
+  const R = 22, C = 2 * Math.PI * R;
+  const left = rows.filter((r) => r.credit < 0.999);
   return (
-    <section className="card ptoday">
-      <div className="row-h"><h3>{P.name}'s day</h3><span className="sub">what {P.name} shares</span></div>
-      {rows.length ? <div className="pt-row">{rows.map((r) => (
-        <div key={r.task_id} className={`pt${r.credit >= 0.999 ? ' done' : ''}`}>
-          <span className="pt-art"><img src={r.art || '/art/plant.svg'} alt="" />{r.credit >= 0.999 && <span className="pt-ok"><Icon name="check" size={12} /></span>}</span>
-          <b>{r.name}</b><small>{r.line || `${Math.round(r.credit * 100)}%`}</small>
-        </div>
-      ))}</div> : <p className="hint">{P.name} hasn't shared anything today yet.</p>}
+    <section className="card ptoday2">
+      <div className="pd-h">
+        <span className="pd-ring">
+          <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r={R} className="tk" /><circle cx="26" cy="26" r={R} className="ar" strokeDasharray={`${p * C} ${C}`} transform="rotate(-90 26 26)" /></svg>
+          <Avatar url={P.avatar_url} name={P.name} size={36} color="var(--r2)" />
+        </span>
+        <span className="pd-t"><b>{P.name}'s day</b><small>{rows.length ? (done === rows.length ? 'All done today 🎉' : `${done} of ${rows.length} done · ${Math.round(p * 100)}%`) : 'Nothing shared yet today'}</small></span>
+        {left.length > 0 && <button className="pd-nudge" onClick={(e) => { flyCheer(e.currentTarget, 'nudge'); A.sendCheer('nudge', `Your move! ${left[0].name} is waiting`); }}>Nudge</button>}
+      </div>
+      {rows.length > 0 && <div className="pd-list">{rows.map((r) => {
+        const ok = r.credit >= 0.999;
+        return (
+          <div key={r.task_id} className={`pd-r${ok ? ' done' : ''}`}>
+            <img src={r.art || '/art/plant.svg'} alt="" />
+            <span className="pd-b"><b>{r.name}</b><i><em style={{ width: `${Math.max(ok ? 1 : 0.03, Math.min(1, r.credit)) * 100}%` }} /></i></span>
+            <span className="pd-s">{ok ? <Icon name="check" size={14} /> : r.line || `${Math.round(r.credit * 100)}%`}</span>
+          </div>
+        );
+      })}</div>}
     </section>
   );
 }

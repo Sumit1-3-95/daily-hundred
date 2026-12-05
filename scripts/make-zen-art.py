@@ -147,11 +147,11 @@ LIGHT = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserv
 stars = ''.join(f'<circle cx="{rnd.randint(5, 385)}" cy="{rnd.randint(5, 520)}" r="{rnd.choice([0.8, 1, 1.3, 1.6])}" fill="#FFFFFF" opacity="{rnd.choice([.35, .5, .7, .9])}"/>' for _ in range(70))
 DARK = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">{defs(43)}'
       f'<defs><linearGradient id="nsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E1030"/><stop offset=".5" stop-color="#1A1C47"/><stop offset="1" stop-color="#16243A"/></linearGradient>'
-      f'<radialGradient id="moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF6D8" stop-opacity=".9"/><stop offset=".35" stop-color="#FFE9A8" stop-opacity=".35"/><stop offset="1" stop-color="#FFE9A8" stop-opacity="0"/></radialGradient></defs>'
+      f'<radialGradient id="moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF6D8" stop-opacity=".32"/><stop offset=".35" stop-color="#FFE9A8" stop-opacity=".1"/><stop offset="1" stop-color="#FFE9A8" stop-opacity="0"/></radialGradient></defs>'
       f'<rect width="390" height="844" fill="url(#nsky)"/>{stars}'
       + big('<ellipse cx="80" cy="200" rx="220" ry="140" fill="FILL"/>', '#5B4BC4', .35)
       + big('<ellipse cx="330" cy="360" rx="200" ry="120" fill="FILL"/>', '#C04F8E', .18)
-      + f'<circle cx="300" cy="110" r="90" fill="url(#moon)"/>' + big(circle(300, 110, 30), '#FFF3C9', .9)
+      + f'<circle cx="300" cy="110" r="90" fill="url(#moon)"/>' + big(circle(300, 110, 26), '#E8DDB8', .38)
       + big('<path d="M-20 640C40 590 90 560 150 590s90-70 150-50 70 40 120 20V900H-20z" fill="FILL"/>', '#2B3A78', .8)
       + big('<path d="M-20 700C60 670 130 660 200 680s120-30 210-15V900H-20z" fill="FILL"/>', '#1E5A5E', .7)
       + big('<path d="M-20 770C80 750 160 745 230 760s120-10 180-5V900H-20z" fill="FILL"/>', '#173E45', .85)

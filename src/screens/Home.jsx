@@ -108,7 +108,7 @@ function HabitCard({ task, credit, st, chal }) {
     <article className={`hc2${done ? ' done' : ''}`} id={`hc-${task.id}`} aria-label={taskName(task, S.targets)}>
       <button className="hc2-art" onClick={() => open('habitImage', { id: task.id })} style={{ backgroundImage: `url(${habitArt(task)})` }} aria-label={`Change the picture for ${taskName(task, S.targets)}`}>
         <span className="hc2-edit" aria-hidden="true">✎</span>
-        {run > 0 && <span className="hc2-fire">🔥 {run}</span>}
+        {run > 0 && <span className="hc2-fire"><Icon name="fire" size={13} />{run}</span>}
         {task.team_id && <span className="hc2-team">together</span>}
         {done && <span className="hc2-ok"><Icon name="check" size={26} /></span>}
       </button>
@@ -141,7 +141,7 @@ function Level({ run, best, done }) {
     : left === 1 ? `One more day to ${i === 0 ? 'your first badge' : `level ${i + 2}`}!` : `${left} days to ${i === 0 ? 'your first badge' : `level ${i + 2}`}`;
   return (
     <span className="lvl">
-      <span className="lvl-top"><b>{name}</b><span>🔥 {run} · best {best}</span></span>
+      <span className="lvl-top"><b>{name}</b><span>{run ? `${run}-day streak` : "No streak"} · best {best}</span></span>
       <span className="lvl-bar"><i style={{ width: `${p * 100}%` }} /><em style={{ left: '100%' }}>{goal}</em></span>
       <span className={`lvl-msg${run > 0 && !done ? ' warn' : ''}`}>{msg}</span>
     </span>
