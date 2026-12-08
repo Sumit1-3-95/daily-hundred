@@ -8,8 +8,8 @@ import { progState } from '../components/ui.jsx';
 import { habitArt } from '../lib/art.js';
 import { runShortcut } from '../sheets/Settings.jsx';
 import { challengeProgress, habitStreaks, streak, taskName } from '../lib/calc.js';
-import { Challenges, Recap, WinCelebration } from '../components/Gamify.jsx';
-import { DOW, lastN, parse } from '../lib/dates.js';
+import { Challenges, Collection, LevelMarks, Recap, WinCelebration } from '../components/Gamify.jsx';
+import { DOW, addDays, key, lastN, parse } from '../lib/dates.js';
 import { race } from '../lib/couple.js';
 import { Enso, flyCheer } from './Together.jsx';
 import Avatar, { firstName } from '../components/Avatar.jsx';
@@ -110,6 +110,7 @@ function HabitCard({ task, credit, st, chal }) {
     <article className={`hc2${done ? ' done' : ''}`} id={`hc-${task.id}`} aria-label={taskName(task, S.targets)}>
       <button className="hc2-art" onClick={() => open('habitImage', { id: task.id })} style={{ backgroundImage: `url(${habitArt(task)})` }} aria-label={`Change the picture for ${taskName(task, S.targets)}`}>
         <span className="hc2-edit" aria-hidden="true">✎</span>
+        <LevelMarks best={st?.best || 0} run={run} />
         {run > 0 && <span className="hc2-fire"><Icon name="fire" size={13} />{run}</span>}
         {task.team_id && <span className="hc2-team">together</span>}
         {done && <span className="hc2-ok"><Icon name="check" size={26} /></span>}
@@ -310,7 +311,9 @@ export default function Home({ goTab }) {
   const sorted = [...list].sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999) || a.task.sort - b.task.sort);
   const doneN = list.filter((x) => x.credit >= 0.999).length;
   const perfect = streak(S, today);
-  const days = lastN(7, parse(today));
+  // a fixed week, Monday to Sunday; days still ahead stay blank
+  const T0 = parse(today), mon = addDays(T0, -((T0.getDay() + 6) % 7));
+  const days = Array.from({ length: 7 }, (_, i) => key(addDays(mon, i)));
   const sub = !list.length ? 'Add a habit to start' : doneN === list.length ? 'Perfect day. All done!' : `${doneN} of ${list.length} habits done`;
   const R = 40, C = 2 * Math.PI * R;
   const chals = Object.fromEntries((S.challenges || []).filter((x) => x.status === 'active').map((x) => [x.task_id, challengeProgress(S, x, today)]));
@@ -332,14 +335,14 @@ export default function Home({ goTab }) {
           <div className="hb-msg">Today's score <b>{pct(c.score)}</b></div>
           <div className="sub">{sub}{perfect ? ` · ${perfect} perfect day${perfect > 1 ? 's' : ''}` : ''}</div>
           <div className="hb-week">{days.map((k) => {
+            if (k > today) return <button key={k} className="fut" disabled aria-label={`${k}: ahead`}><i /><span>{DOW[parse(k).getDay()][0]}</span></button>;
             const s = calc(k).score;
             return (
               <button key={k} className={`${k === today ? 'today ' : ''}t${tier(s, calc(k).hasData)}`} onClick={() => open('day', { k })} aria-label={`${k}: ${pct(s)}`}>
-                <i>{s >= 0.999 ? '★' : s > 0 ? Math.round(s * 100) : ''}</i><span>{DOW[parse(k).getDay()][0]}</span>
+                <i style={{ '--p': Math.min(1, s) }} /><span>{DOW[parse(k).getDay()][0]}</span>
               </button>
             );
           })}</div>
-          <div className="hb-key"><span><i className="t1" />start</span><span><i className="t2" />halfway</span><span><i className="t3" />nearly</span><span><i className="t4" />100</span><em>Turn the week green</em></div>
         </div>
       </section>
 
@@ -356,6 +359,7 @@ export default function Home({ goTab }) {
 
       <PartnerStrip goTab={goTab} />
 
+      <Collection />
       <Challenges />
       <Recap />
       <ZenCards today={today} />

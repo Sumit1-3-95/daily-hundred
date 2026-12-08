@@ -345,3 +345,89 @@ export function Recap() {
     </section>
   );
 }
+
+
+/** Habit levels: Spark (7 days in a row), Built (21), Second nature (66). Earned by your best run. */
+export const HABIT_LEVELS = [
+  { n: 1, days: 7, name: 'Spark', c: ['#F3B07A', '#C8743A'] },
+  { n: 2, days: 21, name: 'Built', c: ['#D9DEE8', '#8C96AA'] },
+  { n: 3, days: 66, name: 'Second nature', c: ['#FFE07A', '#D49A12'] },
+];
+/** A small medal with the habit's picture in it: coloured when earned, a progress ring while you're on the way, faint when locked. */
+export function LevelMedal({ lv, art, best = 0, run = 0, size = 44 }) {
+  const id = `lm${lv.n}${Math.random().toString(36).slice(2, 7)}`;
+  const won = best >= lv.days;
+  const prev = HABIT_LEVELS[lv.n - 2]?.days || 0;
+  const p = won ? 1 : Math.max(0, Math.min(1, (run - prev) / (lv.days - prev)));
+  const C = 2 * Math.PI * 46;
+  return (
+    <svg className={`lmedal${won ? ' won' : ''}`} viewBox="0 0 100 100" width={size} height={size} aria-label={`Level ${lv.n} ${lv.name}${won ? ', earned' : ''}`}>
+      <defs>
+        <linearGradient id={`${id}g`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={lv.c[0]} /><stop offset="1" stopColor={lv.c[1]} /></linearGradient>
+        <clipPath id={`${id}c`}><circle cx="50" cy="50" r="31" /></clipPath>
+      </defs>
+      <circle cx="50" cy="50" r="46" fill="none" stroke="color-mix(in srgb,var(--ink) 12%,transparent)" strokeWidth="6" />
+      {p > 0 && <circle cx="50" cy="50" r="46" fill="none" stroke={won ? `url(#${id}g)` : lv.c[1]} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${p * C} ${C}`} transform="rotate(-90 50 50)" />}
+      <circle cx="50" cy="50" r="38" fill={won ? `url(#${id}g)` : 'color-mix(in srgb,var(--ink) 8%,var(--card-bg))'} />
+      {art && <image href={art} x="19" y="19" width="62" height="62" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id}c)`} style={won ? null : { filter: 'grayscale(1)', opacity: 0.4 }} />}
+      <g transform="translate(72 74)"><circle r="15" fill={won ? lv.c[1] : '#9AA0B2'} stroke="var(--card-bg)" strokeWidth="4" />
+        <text y="5.5" textAnchor="middle" fontSize="16" fontWeight="800" fill="#fff" fontFamily="var(--body)">{lv.n}</text></g>
+    </svg>
+  );
+}
+
+/** On a habit card: the levels you've earned for it, plus the next one. */
+export function LevelMarks({ best = 0 }) {
+  const got = HABIT_LEVELS.filter((l) => best >= l.days);
+  if (!got.length) return null;
+  return (
+    <span className="lv-marks" title={got.map((l) => `Level ${l.n} · ${l.name}`).join(', ')}>
+      {got.map((l) => <span key={l.n} className={`lv-m l${l.n}`}>{l.n === 3 ? '★' : `L${l.n}`}<small>{l.name}</small></span>)}
+    </span>
+  );
+}
+
+/** Your trophy cabinet: every habit's three levels, and the challenge badges you've won. */
+export function Collection() {
+  const { S, today, calc, open } = useStore();
+  const st = habitStreaks(S, today);
+  const habits = calc(today).scored.map((x) => x.task);
+  if (!habits.length) return null;
+  const earned = habits.reduce((a, h) => a + HABIT_LEVELS.filter((l) => (st[h.id]?.best || 0) >= l.days).length, 0);
+  const wonCh = (S.challenges || []).filter((c) => c.status === 'won');
+  const first = (S.profile.name || '').trim().split(' ')[0].replace(/^./, (c) => c.toUpperCase());
+  const total = habits.length * 3;
+  const near = habits.map((h) => {
+    const o = st[h.id] || { run: 0, best: 0 };
+    const lv = HABIT_LEVELS.find((l) => o.best < l.days);
+    return lv ? { h, lv, left: lv.days - o.run } : null;
+  }).filter(Boolean).sort((a, b) => a.left - b.left)[0];
+  return (
+    <section className="card coll">
+      <div className="coll-h">
+        <div><h3>{first ? `${first}'s collection` : 'Your collection'}</h3>
+          <small>{earned} of {total} habit badges · {wonCh.length} challenge trophies</small></div>
+        <span className="coll-n"><b>{earned + wonCh.length}</b><small>earned</small></span>
+      </div>
+      <div className="coll-bar"><i style={{ width: `${(earned / total) * 100}%` }} /></div>
+      {near && <p className="coll-next">Next up: <b>{taskName(near.h, S.targets)}</b>, {near.left} more day{near.left === 1 ? '' : 's'} in a row for Level {near.lv.n} · {near.lv.name}.</p>}
+      <div className="coll-rows">{habits.map((h) => {
+        const o = st[h.id] || { run: 0, best: 0 };
+        return (
+          <div key={h.id} className="coll-r">
+            <span className="coll-t"><b>{taskName(h, S.targets)}</b><small>{o.run ? `${o.run}-day run` : 'no run yet'} · best {o.best}</small></span>
+            <span className="coll-m">{HABIT_LEVELS.map((l) => <LevelMedal key={l.n} lv={l} art={habitArt(h)} best={o.best} run={o.run} size={40} />)}</span>
+          </div>
+        );
+      })}</div>
+      {wonCh.length > 0 && <>
+        <div className="coll-sub">Challenge trophies</div>
+        <div className="coll-tro">{wonCh.map((c) => {
+          const t = S.tasks.find((x) => x.id === c.task_id);
+          return <button key={c.id} onClick={() => open('challenge', { id: c.id })} title={c.title}><Badge def={badgeDef(c.title, t)} state="won" size={52} /><small>{c.title}</small></button>;
+        })}</div>
+      </>}
+      <div className="coll-key">{HABIT_LEVELS.map((l) => <span key={l.n}><i style={{ background: `linear-gradient(135deg,${l.c[0]},${l.c[1]})` }} />L{l.n} {l.name} · {l.days} days</span>)}</div>
+    </section>
+  );
+}
