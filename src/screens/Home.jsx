@@ -8,7 +8,7 @@ import { progState } from '../components/ui.jsx';
 import { habitArt } from '../lib/art.js';
 import { runShortcut } from '../sheets/Settings.jsx';
 import { challengeProgress, habitStreaks, streak, taskName } from '../lib/calc.js';
-import { Challenges, QuoteCard, Recap, WinCelebration } from '../components/Gamify.jsx';
+import { Challenges, Recap, WinCelebration } from '../components/Gamify.jsx';
 import { DOW, lastN, parse } from '../lib/dates.js';
 import { race } from '../lib/couple.js';
 import { Enso, flyCheer } from './Together.jsx';
@@ -20,6 +20,8 @@ import ZenCards from '../components/ZenCards.jsx';
 
 const SHORT = { water: 'Water', protein: 'Protein', workout: 'Workout', steps: 'Steps', sleep: 'Sleep' };
 const shortName = (t) => SHORT[t.auto_key] || (/^read/i.test(t.name) ? 'Reading' : /job/i.test(t.name) ? 'Jobs' : t.name.split(' ')[0]);
+/** 0 nothing, 1 under 40%, 2 under 75%, 3 under 100%, 4 a perfect day */
+export const tier = (s, has = true) => (!has || !s ? 0 : s >= 0.999 ? 4 : s >= 0.75 ? 3 : s >= 0.4 ? 2 : 1);
 const pct = (v) => `${Math.round(Math.max(0, v || 0) * 100)}%`;
 const f0 = (n) => Math.round(n || 0).toLocaleString('en-IN');
 
@@ -153,8 +155,9 @@ function HabitDots({ list }) {
   const go = (id) => document.getElementById(`hc-${id}`)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   return (
     <div className="hb-dots">{list.map((x) => (
-      <button key={x.task.id} className={x.credit >= 0.999 ? 'on' : ''} onClick={() => go(x.task.id)} aria-label={x.name} style={{ '--p': Math.min(1, x.credit) }}>
-        <img src={habitArt(x.task)} alt="" />
+      <button key={x.task.id} className={`hd${x.credit >= 0.999 ? ' on' : ''}`} onClick={() => go(x.task.id)} aria-label={x.name}>
+        <span className="hd-r" style={{ '--p': Math.min(1, x.credit) }}><img src={habitArt(x.task)} alt="" />{x.credit >= 0.999 && <em>✓</em>}</span>
+        <small>{shortName(x.task)}</small>
       </button>
     ))}</div>
   );
@@ -310,13 +313,11 @@ export default function Home({ goTab }) {
   const days = lastN(7, parse(today));
   const sub = !list.length ? 'Add a habit to start' : doneN === list.length ? 'Perfect day. All done!' : `${doneN} of ${list.length} habits done`;
   const R = 40, C = 2 * Math.PI * R;
-  const streaks = list.filter((x) => x.st?.run >= 2).sort((a, b) => (a.credit >= 0.999) - (b.credit >= 0.999) || b.st.run - a.st.run).slice(0, 4);
   const chals = Object.fromEntries((S.challenges || []).filter((x) => x.status === 'active').map((x) => [x.task_id, challengeProgress(S, x, today)]));
 
   return (
     <>
       <SetupTouch />
-      <QuoteCard />
       <CheerBurst />
       <Alerts k={today} />
       <section className={`card hb-hero${doneN === list.length && list.length ? ' perfect' : ''}`} onClick={(e) => { if (!e.target.closest('.hb-week')) open('insights', { m: 'score' }); }} role="button" tabIndex={0} aria-label="See your numbers">
@@ -330,24 +331,22 @@ export default function Home({ goTab }) {
         <div className="hb-b">
           <div className="hb-msg">Today's score <b>{pct(c.score)}</b></div>
           <div className="sub">{sub}{perfect ? ` · ${perfect} perfect day${perfect > 1 ? 's' : ''}` : ''}</div>
-          {streaks.length > 0 && <div className="hb-streaks">{streaks.map((x) => (
-            <span key={x.task.id} className={x.credit >= 0.999 ? 'safe' : 'risk'} title={x.credit >= 0.999 ? 'Done today' : 'Not done yet today'}>🔥 {x.st.run} <em>{shortName(x.task)}</em></span>
-          ))}</div>}
           <div className="hb-week">{days.map((k) => {
             const s = calc(k).score;
             return (
-              <button key={k} className={`${k === today ? 'today ' : ''}${s >= 0.999 ? 'full' : s >= 0.5 ? 'half' : s > 0 ? 'low' : ''}`} onClick={() => open('day', { k })} aria-label={`${k}: ${pct(s)}`}>
-                <i style={{ '--p': Math.min(1, s) }} /><span>{DOW[parse(k).getDay()][0]}</span>
+              <button key={k} className={`${k === today ? 'today ' : ''}t${tier(s, calc(k).hasData)}`} onClick={() => open('day', { k })} aria-label={`${k}: ${pct(s)}`}>
+                <i>{s >= 0.999 ? '★' : s > 0 ? Math.round(s * 100) : ''}</i><span>{DOW[parse(k).getDay()][0]}</span>
               </button>
             );
           })}</div>
+          <div className="hb-key"><span><i className="t1" />start</span><span><i className="t2" />halfway</span><span><i className="t3" />nearly</span><span><i className="t4" />100</span><em>Turn the week green</em></div>
         </div>
       </section>
 
       <ToRecord />
 
       <section className="hb-sec" aria-label="Today's habits">
-        <div className="hb-lh"><h3>Today's practice</h3><span className="hb-links"><button className="link" onClick={() => open('todos')}>☑ To-dos</button><button className="link" onClick={() => open('task')}>+ Habit</button></span></div>
+        <div className="hb-lh"><h3>Today's practice <small className="hb-n">{doneN}/{list.length}</small></h3><span className="hb-links"><button className="link" onClick={() => open('todos')}>☑ To-dos</button><button className="link" onClick={() => open('task')}>+ Habit</button></span></div>
         <HabitDots list={sorted} />
         <div className="hb-carousel">
           {sorted.map((x, i) => <HabitCard key={x.task.id} task={x.task} credit={x.credit} st={x.st} chal={chals[x.task.id]} />)}

@@ -293,34 +293,55 @@ export function WinCelebration() {
 /** The last 30 days in numbers: what all that logging adds up to. */
 export function Recap() {
   const { S, today, calc, open } = useStore();
-  const ks = lastN(30, parse(today));
+  const T = parse(today);
+  const [off, setOff] = useState(0);               // 0 = this month, -1 = last month …
+  const m0 = new Date(T.getFullYear(), T.getMonth() + off, 1);
+  const dim = new Date(m0.getFullYear(), m0.getMonth() + 1, 0).getDate();
+  const all = Array.from({ length: dim }, (_, i) => key(new Date(m0.getFullYear(), m0.getMonth(), i + 1)));
+  const ks = all.filter((k) => k <= today);
   const cs = ks.map(calc);
   const tracked = cs.filter((c) => c.hasData);
-  if (tracked.length < 3) return null;
+  const oldest = Object.keys(S.days || {}).sort()[0];
+  const canBack = oldest && oldest < key(m0);
   const entries = cs.reduce((a, c) => a + c.d.food.filter((f) => !f.is_default).length + c.d.workouts.length + Object.keys(c.d.tlogs).length
     + (c.log ? ['water_ml', 'weight', 'sleep_hours', 'steps'].filter((f) => c.log[f]).length : 0), 0);
   const perfect = tracked.filter((c) => c.score >= 0.999).length;
-  const avgScore = tracked.reduce((a, c) => a + c.score, 0) / tracked.length;
-  const best = Math.max(0, ...Object.values(habitStreaks(S, today)).map((x) => x.best));
+  const avgScore = tracked.length ? tracked.reduce((a, c) => a + c.score, 0) / tracked.length : 0;
+  // best run of 80%+ days inside the month
+  let best = 0, run = 0; cs.forEach((c) => { run = c.hasData && c.score >= 0.8 ? run + 1 : 0; best = Math.max(best, run); });
   const ws = cs.map((c) => c.weight).filter((w) => w != null);
   const wchg = ws.length > 1 ? ws[ws.length - 1] - ws[0] : null;
   const prot = tracked.filter((c) => c.pMode || c.d.food.length).map((c) => c.protein);
   const wk = cs.reduce((a, c) => a + c.d.workouts.length, 0), wmin = cs.reduce((a, c) => a + c.wMin, 0);
-  const pages = Math.max((S.bookNotes || []).filter((n) => n.day >= ks[0]).reduce((a, n) => a + (n.pages || 0), 0),
-    cs.reduce((a, c) => a + Object.entries(c.d.tlogs).reduce((b, [id, tl]) => b + (/read|book|page/i.test(S.tasks.find((t) => t.id === id)?.name || '') ? Number(tl.value) || 0 : 0), 0), 0));
+  const pages = cs.reduce((a, c) => a + Object.entries(c.d.tlogs).reduce((b, [id, tl]) => b + (/read|book|page/i.test(S.tasks.find((t) => t.id === id)?.name || '') ? Number(tl.value) || 0 : 0), 0), 0);
   const stats = [
-    ['Days tracked', `${tracked.length}`, '/30', 'score'], ['Avg score', `${Math.round(avgScore * 100)}`, '%', 'score'], ['Perfect days', `${perfect}`, '', 'score'],
-    ['Best streak', `${best}`, ' days', 'habits'], ['Workouts', `${wk}`, ` · ${f0(wmin / 60)} h`, 'workout'], ['Protein', prot.length ? f0(prot.reduce((a, b) => a + b, 0) / prot.length) : '—', ' g/day', 'protein'],
+    ['Days tracked', `${tracked.length}`, `/${ks.length}`, 'score'], ['Avg score', `${Math.round(avgScore * 100)}`, '%', 'score'], ['Perfect days', `${perfect}`, '', 'score'],
+    ['Best run', `${best}`, ' days', 'habits'], ['Workouts', `${wk}`, ` · ${f0(wmin / 60)} h`, 'workout'], ['Protein', prot.length ? f0(prot.reduce((a, b) => a + b, 0) / prot.length) : '—', ' g/day', 'protein'],
     ['Weight', wchg != null ? `${wchg > 0 ? '+' : '−'}${Math.abs(wchg).toFixed(1)}` : '—', ' kg', 'weight'], ['Pages read', f0(pages), '', 'habits'],
   ];
+  const lead = (m0.getDay() + 6) % 7;              // weeks start on Monday
+  const tierOf = (c) => (!c || !c.hasData || !c.score ? 0 : c.score >= 0.999 ? 4 : c.score >= 0.75 ? 3 : c.score >= 0.4 ? 2 : 1);
+  const name = m0.toLocaleDateString('en-IN', { month: 'long', year: m0.getFullYear() === T.getFullYear() ? undefined : 'numeric' });
   return (
     <section className="card recap">
-      <div className="row-h"><h3>Your last 30 days</h3><span className="pct">{f0(entries)} entries</span></div>
-      <div className="rc-heat" aria-label="Day scores, last 30 days" onClick={() => open('insights', { m: 'score' })}>{cs.map((c, i) => (
-        <i key={ks[i]} title={`${short(ks[i])}: ${Math.round(c.score * 100)}%`} className={!c.hasData ? 'na' : c.score >= 0.999 ? 's4' : c.score >= 0.75 ? 's3' : c.score >= 0.5 ? 's2' : 's1'} />
-      ))}</div>
+      <div className="rc-h">
+        <button className="rc-nav" onClick={() => setOff((o) => o - 1)} disabled={!canBack} aria-label="Previous month">‹</button>
+        <h3>{name}</h3>
+        <button className="rc-nav" onClick={() => setOff((o) => Math.min(0, o + 1))} disabled={off === 0} aria-label="Next month">›</button>
+        <span className="pct">{f0(entries)} entries</span>
+      </div>
+      <div className="rc-cal" aria-label={`Day scores, ${name}`}>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <b key={i}>{d}</b>)}
+        {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
+        {all.map((k, i) => {
+          const c = k <= today ? cs[i] : null;
+          return <button key={k} className={`t${tierOf(c)}${k === today ? ' today' : ''}${k > today ? ' fut' : ''}`} disabled={k > today}
+            onClick={() => open('day', { k })} title={c ? `${short(k)}: ${Math.round(c.score * 100)}%` : short(k)}>{i + 1}</button>;
+        })}
+      </div>
+      <div className="rc-key"><span><i className="t1" />under 40%</span><span><i className="t2" />40–75%</span><span><i className="t3" />75–99%</span><span><i className="t4" />100</span></div>
       <div className="rc-grid">{stats.map(([l, v, u, m]) => <button key={l} onClick={() => open('insights', { m })}><span>{l}</span><b>{v}<small>{u}</small></b></button>)}</div>
-      <p className="rc-msg">Every entry adds to this picture. {tracked.length >= 25 ? 'A month of data: this is your baseline now.' : `${30 - tracked.length} more days and you'll have a full month to compare.`}</p>
+      <p className="rc-msg">{off === 0 ? (perfect ? `${perfect} perfect day${perfect > 1 ? 's' : ''} so far. Every green square is a vote for who you're becoming.` : 'Every day you log adds a square. Aim to fill the month with green.') : `${tracked.length} days tracked in ${name}.`}</p>
     </section>
   );
 }
